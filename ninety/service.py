@@ -177,19 +177,36 @@ def run_one(store):
     if job is None:
         return {"status": "idle"}
     is_collection = isinstance(job["payload"], dict) and job["payload"].get("kind") == "collect"
+    is_detail = isinstance(job["payload"], dict) and job["payload"].get("kind") == "game_detail"
+    is_market = isinstance(job["payload"], dict) and job["payload"].get("kind") == "market_snapshot"
     try:
         require(isinstance(job["payload"], dict), "job packet must be an object")
         collection = None
+        detail = None
+        market = None
         if is_collection:
             from .collection import acquire, save
             closed(job["payload"], ("kind", "league", "date"))
             # Public I/O is bounded and outside the publication transaction.
             collection = acquire(store, job["payload"])
+        if is_detail:
+            from .details import acquire_details, save_details
+            closed(job["payload"], ("kind", "collection_id", "event_id"))
+            detail = acquire_details(store, {k: v for k, v in job["payload"].items() if k != "kind"})
+        if is_market:
+            from .markets import acquire_market, save_market
+            closed(job["payload"], ("kind", "venue", "instrument"))
+            market = acquire_market(store, {k: v for k, v in job["payload"].items() if k != "kind"})
         with store.active_lease(job["id"], job["token"]):
-            result = save(store, collection, in_transaction=True) if collection is not None else publish(store, job["payload"], in_transaction=True)
+            if market is not None:
+                result = save_market(store, market, in_transaction=True)
+            elif detail is not None:
+                result = save_details(store, detail, in_transaction=True)
+            else:
+                result = save(store, collection, in_transaction=True) if collection is not None else publish(store, job["payload"], in_transaction=True)
             store.finish(job["id"], job["token"], result)
     except (ValueError, KeyError, TypeError) as exc:
         # Errors returned/logged are codes, never raw provider messages or URLs.
         with store.active_lease(job["id"], job["token"]):
-            store.finish(job["id"], job["token"], error_code="invalid_collection_contract" if is_collection else "invalid_fixture_contract")
+            store.finish(job["id"], job["token"], error_code="invalid_collection_contract" if is_collection or is_detail or is_market else "invalid_fixture_contract")
     return store.job(job["id"])

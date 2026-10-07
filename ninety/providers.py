@@ -9,10 +9,10 @@ from .contracts import require, utc
 
 PROVIDERS = {
     "mlb_statsapi": {"leagues": ["MLB"], "adapter": "schedule-v1", "authentication": "public_read",
-                     "capabilities": ["schedule", "scores", "probable_pitchers"],
+                     "capabilities": ["schedule", "scores", "probable_pitchers", "game_boxscore", "game_roster_observation"],
                      "commercial_rights": "unverified", "history": "current_revision_only"},
     "espn_scoreboard": {"leagues": ["NBA", "WNBA"], "adapter": "scoreboard-v1", "authentication": "public_read",
-                        "capabilities": ["schedule", "scores"],
+                        "capabilities": ["schedule", "scores", "game_boxscore", "game_roster_observation"],
                         "commercial_rights": "unverified", "history": "current_revision_only"},
 }
 

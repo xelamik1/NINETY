@@ -11,6 +11,8 @@ from .examples import fixture, final_result
 from .settings import Settings
 from .collection import collect, slate, provider_status
 from .providers import validate_query
+from .details import collect_details, game_view, coverage
+from .markets import validate_market, collect_market, market_view
 
 
 def dispatch(store, command, payload):
@@ -18,13 +20,39 @@ def dispatch(store, command, payload):
         return {"brand": "NINETY", "stage": "data-collection-foundation",
                 "live_data": Settings.load().network_enabled, "paid_ai_enabled": False,
                 "production_models": [], "fixture_only": True,
-                "forecast_fixture_only": True, "schedule_collection_available": True}
+                "forecast_fixture_only": True, "schedule_collection_available": True,
+                "game_details_available": True, "market_snapshots_available": True,
+                "exact_market_mapping_available": False}
     if command == "providers":
         return provider_status()
-    if command in {"collect", "slate"}:
-        closed(payload, ("league", "date"), ("as_of",) if command == "slate" else ())
+    if command in {"collect-market", "market", "enqueue-market"}:
+        closed(payload, ("venue", "instrument"), ("as_of",) if command == "market" else ("idempotency_key",) if command == "enqueue-market" else ())
+        query = validate_market({"venue": payload["venue"], "instrument": payload["instrument"]})
+        if command == "collect-market":
+            return collect_market(store, query)
+        if command == "market":
+            return market_view(store, query, payload.get("as_of"))
+        key = payload.get("idempotency_key")
+        require(isinstance(key, str) and 1 <= len(key) <= 160, "idempotency key required")
+        return {"job_id": store.enqueue(key, {"kind": "market_snapshot", **query})}
+    if command in {"collect", "slate", "coverage"}:
+        closed(payload, ("league", "date"), ("as_of",) if command != "collect" else ())
         query = validate_query(payload["league"], payload["date"])
+        if command == "coverage":
+            return coverage(store, query, payload.get("as_of"))
         return collect(store, query) if command == "collect" else slate(store, query, payload.get("as_of"))
+    if command == "collect-game":
+        return collect_details(store, payload)
+    if command == "game":
+        closed(payload, ("event_id",), ("as_of",))
+        require(isinstance(payload["event_id"], str), "event ID required")
+        return game_view(store, payload["event_id"], payload.get("as_of"))
+    if command == "enqueue-game":
+        closed(payload, ("idempotency_key", "collection_id", "event_id"))
+        require(isinstance(payload["idempotency_key"], str) and 1 <= len(payload["idempotency_key"]) <= 160, "idempotency key required")
+        parent = store.get(payload["collection_id"], "collection")
+        require(sum(e["event_id"] == payload["event_id"] for e in parent["events"]) == 1, "event must belong to saved schedule")
+        return {"job_id": store.enqueue(payload["idempotency_key"], {"kind": "game_detail", "collection_id": payload["collection_id"], "event_id": payload["event_id"]})}
     if command == "enqueue-collection":
         closed(payload, ("idempotency_key", "league", "date"))
         require(isinstance(payload["idempotency_key"], str) and 1 <= len(payload["idempotency_key"]) <= 160,
@@ -66,20 +94,32 @@ def dispatch(store, command, payload):
 
 def main():
     parser = argparse.ArgumentParser(prog="ninety")
-    parser.add_argument("command", choices=["health", "enqueue", "job", "worker-once", "receipts", "receipt", "demo", "fixture", "settle", "providers", "collect", "slate", "enqueue-collection"])
+    parser.add_argument("command", choices=["health", "enqueue", "job", "worker-once", "receipts", "receipt", "demo", "fixture", "settle", "providers", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market"])
     parser.add_argument("--db", default=os.environ.get("NINETY_DB", "runtime/ninety.sqlite3"))
     parser.add_argument("--league", choices=["MLB", "NBA", "WNBA"])
     parser.add_argument("--date")
     parser.add_argument("--as-of")
+    parser.add_argument("--collection-id")
+    parser.add_argument("--event-id")
+    parser.add_argument("--venue")
+    parser.add_argument("--instrument")
     args = parser.parse_args()
     store = None
     try:
-        if args.command in {"collect", "slate"} and (args.league or args.date):
+        if args.command in {"collect", "slate", "coverage"} and (args.league or args.date):
             payload = {"league": args.league, "date": args.date}
             if args.as_of is not None:
                 payload["as_of"] = args.as_of
+        elif args.command == "collect-game" and (args.collection_id or args.event_id):
+            payload = {"collection_id": args.collection_id, "event_id": args.event_id}
+        elif args.command == "game" and args.event_id:
+            payload = {"event_id": args.event_id, "as_of": args.as_of}
+        elif args.command in {"collect-market", "market"} and (args.venue or args.instrument):
+            payload = {"venue": args.venue, "instrument": args.instrument}
+            if args.command == "market" and args.as_of:
+                payload["as_of"] = args.as_of
         else:
-            payload = json.load(sys.stdin) if args.command in {"enqueue", "job", "receipt", "settle", "collect", "slate", "enqueue-collection"} else {}
+            payload = json.load(sys.stdin) if args.command in {"enqueue", "job", "receipt", "settle", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market"} else {}
         store = Ledger(args.db)
         print(json.dumps(dispatch(store, args.command, payload), allow_nan=False))
     except (ValueError, KeyError, TypeError) as exc:

@@ -83,6 +83,61 @@ struct SlateQuery {
     as_of: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GameRequest {
+    idempotency_key: String,
+    collection_id: String,
+    event_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsOfQuery {
+    as_of: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarketRequest {
+    idempotency_key: String,
+    venue: String,
+    instrument: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarketQuery {
+    venue: String,
+    instrument: String,
+    as_of: Option<String>,
+}
+
+async fn coverage(State(app): State<App>, headers: HeaderMap, Query(query): Query<SlateQuery>) -> Result<Json<Value>, ApiError> {
+    authorize(&app, &headers)?;
+    bridge(&app, "coverage", json!({"league": query.league, "date": query.date, "as_of": query.as_of})).await
+}
+
+async fn game(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, Query(query): Query<AsOfQuery>) -> Result<Json<Value>, ApiError> {
+    authorize(&app, &headers)?;
+    bridge(&app, "game", json!({"event_id": id, "as_of": query.as_of})).await
+}
+
+async fn enqueue_game(State(app): State<App>, headers: HeaderMap, Json(request): Json<GameRequest>) -> Result<Json<Value>, ApiError> {
+    authorize(&app, &headers)?;
+    bridge(&app, "enqueue-game", json!({"idempotency_key": request.idempotency_key, "collection_id": request.collection_id, "event_id": request.event_id})).await
+}
+
+async fn market(State(app): State<App>, headers: HeaderMap, Query(query): Query<MarketQuery>) -> Result<Json<Value>, ApiError> {
+    authorize(&app, &headers)?;
+    bridge(&app, "market", json!({"venue": query.venue, "instrument": query.instrument, "as_of": query.as_of})).await
+}
+
+async fn enqueue_market(State(app): State<App>, headers: HeaderMap, Json(request): Json<MarketRequest>) -> Result<Json<Value>, ApiError> {
+    authorize(&app, &headers)?;
+    bridge(&app, "enqueue-market", json!({"idempotency_key": request.idempotency_key, "venue": request.venue, "instrument": request.instrument})).await
+}
+
 async fn providers(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     authorize(&app, &headers)?;
     bridge(&app, "providers", json!({})).await
@@ -144,6 +199,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/jobs/{id}", get(job))
         .route("/api/providers", get(providers)).route("/api/slate", get(slate))
         .route("/api/collections", post(enqueue_collection))
+        .route("/api/coverage", get(coverage)).route("/api/games/{id}", get(game))
+        .route("/api/game-collections", post(enqueue_game))
+        .route("/api/market", get(market)).route("/api/market-collections", post(enqueue_market))
         .layer(DefaultBodyLimit::max(262_144)).with_state(app);
     let listener = tokio::net::TcpListener::bind(bind).await?;
     eprintln!("NINETY research service listening at {bind}; forecasting models remain fixtures.");

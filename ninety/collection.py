@@ -106,6 +106,6 @@ def slate(store, query, as_of=None, settings=None):
 def provider_status(settings=None):
     settings = settings or Settings.load()
     return {"settings": settings.public(), "providers": PROVIDERS,
-            "market_adapters": {"kalshi": "pending_exact_mapping", "polymarket": "pending_platform_verification",
+            "market_adapters": {"kalshi": "read_only_snapshots_unmatched", "polymarket_us": "read_only_snapshots_unmatched",
                                 "bet365": "coverage_unverified"},
             "ai_execution": "disabled_pending_evaluation_and_spend_guard"}

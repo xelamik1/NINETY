@@ -1,5 +1,14 @@
 # Changes
 
+## 2026-10-07 — game evidence and read-only venue books
+
+- Added MLB and NBA/WNBA game/player statistics, exact schedule-parent identity checks, game-time roster observations, explicit missing fields and cached coverage reports.
+- Kept current/finished-game stats separate from historical pregame evidence; excluded season aggregates from normalized game stats. Added innings-to-outs conversion, keyed basketball stats, DNP handling and provider precision.
+- Added selected-instrument read-only metadata/orderbook snapshots for Kalshi and Polymarket US, with explicit unmatched identity, unknown fees and non-executable status.
+- Added durable jobs and API/CLI reads for details, coverage and venue snapshots; extended offline tests and HTTP verification.
+
+No fitted model, market crosswalk, paid AI execution or live betting recommendation is enabled by this release.
+
 ## 2026-10-06 — public collection foundation
 
 - Added opt-in MLB StatsAPI and ESPN NBA/WNBA schedule adapters, with bounded requests, response-size checks, explicit schema failures, league-scoped identity and missingness.

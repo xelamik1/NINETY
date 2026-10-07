@@ -64,6 +64,30 @@ with tempfile.TemporaryDirectory() as directory:
                        check=True, capture_output=True, timeout=20)
         assert request("/api/jobs/"+collection_job["job_id"])["status"] == "complete"
         assert request(query)["status"] == "disabled"
+        assert request("/api/coverage?league=MLB&date=2026-10-06")["slate_status"] == "disabled"
+        assert request("/api/games/mlb:game:100")["status"] == "not_collected"
+        try:
+            request("/api/game-collections", {"idempotency_key": "no-parent", "collection_id": "missing", "event_id": "mlb:game:100"})
+        except HTTPError as exc:
+            assert exc.code == 422
+        else:
+            raise AssertionError("Unknown game parent accepted")
+        market_query = "/api/market?venue=polymarket_us&instrument=fixture-market"
+        assert request(market_query)["status"] == "not_collected"
+        market_request = {"idempotency_key": "market-smoke", "venue": "polymarket_us", "instrument": "fixture-market"}
+        market_job = request("/api/market-collections", market_request)
+        assert request("/api/market-collections", market_request) == market_job
+        subprocess.run([sys.executable, "-m", "ninety.cli", "worker-once"], cwd=root, env=env,
+                       check=True, capture_output=True, timeout=20)
+        assert request("/api/jobs/"+market_job["job_id"])["status"] == "complete"
+        assert request(market_query)["status"] == "disabled"
+        for path in ("/api/providers", "/api/coverage?league=MLB&date=2026-10-06", "/api/games/mlb:game:100", market_query):
+            try:
+                request(path, auth=False)
+            except HTTPError as exc:
+                assert exc.code == 401
+            else:
+                raise AssertionError("Evidence endpoint accepted missing authentication")
         try:
             request("/api/receipts", auth=False)
         except HTTPError as exc:
@@ -85,7 +109,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert all(d["decision"]["real_money_ready"] is False for d in detail["decisions"])
         print(json.dumps({"http_smoke": "passed", "checks": ["authenticated_health", "unauthorized_rejected",
                           "idempotent_enqueue", "separate_worker", "saved_job_status", "receipt_detail", "research_gates",
-                          "provider_status", "durable_collection", "explicit_unavailable_slate"]}))
+                          "provider_status", "durable_collection", "explicit_unavailable_slate", "coverage_report",
+                          "saved_game_read", "invalid_parent_rejected", "durable_market_collection"]}))
     finally:
         process.terminate()
         process.wait(timeout=10)

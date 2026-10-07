@@ -2,7 +2,7 @@
 
 Sports forecasting research application for MLB, NBA, and WNBA. Rust HTTP service with a Python numerical core and a minimal web viewer.
 
-The current build collects public MLB, NBA, and WNBA schedule snapshots and serves saved slates. Forecasts still support synthetic fixtures only: there are no trained production models or live betting recommendations. Public data availability is not a commercial redistribution license.
+The current build collects public MLB, NBA, and WNBA schedules and game/player boxscores, serves saved evidence and coverage reports, and captures read-only Kalshi/Polymarket US market snapshots. Markets remain unmatched: no exact game/selection crosswalk or executable recommendations are enabled. Forecasts still support synthetic fixtures only: there are no trained production models. Public data availability is not a commercial redistribution license.
 
 ## Requirements
 
@@ -48,6 +48,11 @@ Choose the desired slate date explicitly. Collection observations use the actual
 - `GET /api/providers`
 - `GET /api/slate?league=MLB&date=2026-10-06`
 - `POST /api/collections`
+- `GET /api/coverage?league=MLB&date=2026-10-06`
+- `GET /api/games/{event_id}`
+- `POST /api/game-collections`
+- `GET /api/market?venue=kalshi&instrument=...`
+- `POST /api/market-collections`
 
 `python -m ninety.cli fixture` prints an example packet. Job requests contain `idempotency_key` and `packet`. Forecasts, decisions, results, and review revisions are persisted with immutable records.
 
