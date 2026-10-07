@@ -176,13 +176,20 @@ def run_one(store):
     job = store.claim()
     if job is None:
         return {"status": "idle"}
+    is_collection = isinstance(job["payload"], dict) and job["payload"].get("kind") == "collect"
     try:
-        # Pure fixture computation only; no remote paid calls inside the transaction.
+        require(isinstance(job["payload"], dict), "job packet must be an object")
+        collection = None
+        if is_collection:
+            from .collection import acquire, save
+            closed(job["payload"], ("kind", "league", "date"))
+            # Public I/O is bounded and outside the publication transaction.
+            collection = acquire(store, job["payload"])
         with store.active_lease(job["id"], job["token"]):
-            result = publish(store, job["payload"], in_transaction=True)
+            result = save(store, collection, in_transaction=True) if collection is not None else publish(store, job["payload"], in_transaction=True)
             store.finish(job["id"], job["token"], result)
     except (ValueError, KeyError, TypeError) as exc:
         # Errors returned/logged are codes, never raw provider messages or URLs.
         with store.active_lease(job["id"], job["token"]):
-            store.finish(job["id"], job["token"], error_code="invalid_fixture_contract")
+            store.finish(job["id"], job["token"], error_code="invalid_collection_contract" if is_collection else "invalid_fixture_contract")
     return store.job(job["id"])

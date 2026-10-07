@@ -13,12 +13,16 @@ private_roots = {"docs", "reports", "archive-private", "runtime", ".tools", "tar
                  "bin", ".codex", ".agents", ".aws", ".venv"}
 private_files = {"AGENTS.md", "tools/bootstrap_evidence.py", "tools/reconcile_inventory.py",
                  "tools/verify_audit.py", "prompts/manifest.json"}
+public_docs = {"README.md", "engineering/CONFIGURATION.md", "engineering/DATA-API.md",
+               "engineering/DEPLOYMENT.md", "engineering/CHANGELOG.md"}
 for name in paths:
     path = Path(name)
     lowered = path.name.lower()
     if (path.parts[0].lower() in private_roots or name in private_files
             or any(word in lowered for word in ("handoff", "roadmap", "chat-export"))
-            or (path.suffix.lower() == ".md" and name != "README.md")
+            or (path.suffix.lower() == ".md" and name not in public_docs)
+            or lowered.startswith((".dev.vars", "secrets"))
+            or path.suffix.lower() in {".pem", ".key"}
             or path.suffix.lower() in {".bundle", ".db", ".sqlite", ".sqlite3"}
             or ".sqlite" in lowered or lowered.endswith((".db-wal", ".db-shm"))
             or (lowered.startswith(".env") and path.name != ".env.example")):

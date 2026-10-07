@@ -1,6 +1,10 @@
 .env
 .env.*
 !.env.example
+.dev.vars*
+secrets*.json
+*.pem
+*.key
 runtime/
 archive-private/
 .tools/

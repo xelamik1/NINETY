@@ -1,7 +1,7 @@
 //! Thin local API. Durable jobs and receipts use the canonical Python core.
 //! No hosted deployment or model/venue-access approval is implied.
 use axum::{
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::Html,
     routing::{get, post},
@@ -67,6 +67,37 @@ struct JobRequest {
     packet: Value,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CollectionRequest {
+    idempotency_key: String,
+    league: String,
+    date: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SlateQuery {
+    league: String,
+    date: String,
+    as_of: Option<String>,
+}
+
+async fn providers(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    authorize(&app, &headers)?;
+    bridge(&app, "providers", json!({})).await
+}
+
+async fn slate(State(app): State<App>, headers: HeaderMap, Query(query): Query<SlateQuery>) -> Result<Json<Value>, ApiError> {
+    authorize(&app, &headers)?;
+    bridge(&app, "slate", json!({"league": query.league, "date": query.date, "as_of": query.as_of})).await
+}
+
+async fn enqueue_collection(State(app): State<App>, headers: HeaderMap, Json(request): Json<CollectionRequest>) -> Result<Json<Value>, ApiError> {
+    authorize(&app, &headers)?;
+    bridge(&app, "enqueue-collection", json!({"idempotency_key": request.idempotency_key, "league": request.league, "date": request.date})).await
+}
+
 async fn home() -> Html<&'static str> {
     Html(include_str!("../../../web/index.html"))
 }
@@ -111,9 +142,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/health", get(health)).route("/api/receipts", get(receipts))
         .route("/api/receipts/{id}", get(receipt)).route("/api/jobs", post(enqueue))
         .route("/api/jobs/{id}", get(job))
+        .route("/api/providers", get(providers)).route("/api/slate", get(slate))
+        .route("/api/collections", post(enqueue_collection))
         .layer(DefaultBodyLimit::max(262_144)).with_state(app);
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    eprintln!("NINETY fixture foundation listening at {bind}; no live picks.");
+    eprintln!("NINETY research service listening at {bind}; forecasting models remain fixtures.");
     axum::serve(listener, router).with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;
     }).await?;

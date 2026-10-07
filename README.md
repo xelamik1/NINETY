@@ -2,7 +2,7 @@
 
 Sports forecasting research application for MLB, NBA, and WNBA. Rust HTTP service with a Python numerical core and a minimal web viewer.
 
-The current build supports synthetic fixtures only. Live providers and trained forecasting models are not available yet.
+The current build collects public MLB, NBA, and WNBA schedule snapshots and serves saved slates. Forecasts still support synthetic fixtures only: there are no trained production models or live betting recommendations. Public data availability is not a commercial redistribution license.
 
 ## Requirements
 
@@ -28,6 +28,16 @@ Open `http://127.0.0.1:8090`. If Python is not on PATH, set `NINETY_PYTHON` to t
 
 The demo saves artificial forecast receipts in `runtime/ninety.sqlite3`. To process a queued fixture job, run `python -m ninety.cli worker-once` separately.
 
+For an opt-in public schedule collection, set `NINETY_NETWORK_ENABLED=true`, then run:
+
+```sh
+python -m ninety.cli collect --league MLB --date 2026-10-06
+python -m ninety.cli slate --league MLB --date 2026-10-06
+python -m ninety.cli providers
+```
+
+Choose the desired slate date explicitly. Collection observations use the actual UTC clock, even when fetching a past date. They do not recreate what was known before that game.
+
 ## API
 
 - `GET /api/health`
@@ -35,11 +45,16 @@ The demo saves artificial forecast receipts in `runtime/ninety.sqlite3`. To proc
 - `GET /api/receipts/{id}`
 - `POST /api/jobs`
 - `GET /api/jobs/{id}`
+- `GET /api/providers`
+- `GET /api/slate?league=MLB&date=2026-10-06`
+- `POST /api/collections`
 
 `python -m ninety.cli fixture` prints an example packet. Job requests contain `idempotency_key` and `packet`. Forecasts, decisions, results, and review revisions are persisted with immutable records.
 
 ## Configuration
 
-See `.env.example` for available settings. Configure them as environment variables; the application does not automatically load `.env` files. The service refuses unauthenticated non-loopback binding. Provider execution is currently disabled.
+See `.env.example` for available settings. Configure them as environment variables; the application does not automatically load `.env` files. The service refuses unauthenticated non-loopback binding. Public network collection is off by default; paid AI calls are disabled regardless of whether keys are configured.
+
+Technical documentation: [configuration and private keys](engineering/CONFIGURATION.md), [data and API](engineering/DATA-API.md), [deployment boundary](engineering/DEPLOYMENT.md), [changes](engineering/CHANGELOG.md).
 
 This repository contains application source, runtime prompt templates, tests, and build configuration. Local notes, research documents, chat exports, private data, credentials, and generated files are excluded. Run the source-control check before pushing changes.

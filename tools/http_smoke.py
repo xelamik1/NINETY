@@ -16,9 +16,10 @@ from urllib.error import HTTPError
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-executable = root/"target/debug/ninety-api.exe"
+binary = "ninety-api.exe" if os.name == "nt" else "ninety-api"
+executable = root/"target/debug"/binary
 if not executable.exists():
-    executable = root/"bin/ninety-api.exe"
+    executable = root/"bin"/binary
 if not executable.exists():
     raise SystemExit("Build the local Rust executable first")
 with tempfile.TemporaryDirectory() as directory:
@@ -26,6 +27,8 @@ with tempfile.TemporaryDirectory() as directory:
     env["NINETY_PYTHON"] = sys.executable
     env["NINETY_DB"] = str(Path(directory)/"smoke.sqlite3")
     env["NINETY_API_TOKEN"] = secrets.token_urlsafe(32)
+    env["NINETY_NETWORK_ENABLED"] = "false"
+    env.pop("NINETY_SECRET_FILE", None)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -51,6 +54,16 @@ with tempfile.TemporaryDirectory() as directory:
         else:
             raise AssertionError("API did not start")
         assert health["fixture_only"] is True
+        assert request("/api/providers")["settings"]["paid_calls_enabled"] is False
+        query = "/api/slate?league=MLB&date=2026-10-06"
+        assert request(query)["status"] == "not_collected"
+        collection_request = {"idempotency_key": "collect-smoke", "league": "MLB", "date": "2026-10-06"}
+        collection_job = request("/api/collections", collection_request)
+        assert request("/api/collections", collection_request) == collection_job
+        subprocess.run([sys.executable, "-m", "ninety.cli", "worker-once"], cwd=root, env=env,
+                       check=True, capture_output=True, timeout=20)
+        assert request("/api/jobs/"+collection_job["job_id"])["status"] == "complete"
+        assert request(query)["status"] == "disabled"
         try:
             request("/api/receipts", auth=False)
         except HTTPError as exc:
@@ -71,7 +84,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert detail["forecast"]["artifact"]["kind"] == "synthetic_fixture"
         assert all(d["decision"]["real_money_ready"] is False for d in detail["decisions"])
         print(json.dumps({"http_smoke": "passed", "checks": ["authenticated_health", "unauthorized_rejected",
-                          "idempotent_enqueue", "separate_worker", "saved_job_status", "receipt_detail", "research_gates"]}))
+                          "idempotent_enqueue", "separate_worker", "saved_job_status", "receipt_detail", "research_gates",
+                          "provider_status", "durable_collection", "explicit_unavailable_slate"]}))
     finally:
         process.terminate()
         process.wait(timeout=10)
