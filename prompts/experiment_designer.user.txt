@@ -1,0 +1,5 @@
+Prepare an experiment backlog, not code changes.
+Locked evaluation policy and prior experiment registry: {registry_json}.
+All-candidate summaries and clustered diagnostics: {evaluation_json}.
+Available source snippets and data contracts: {source_packet_json}.
+Budget/scope constraints: {constraints_json}.

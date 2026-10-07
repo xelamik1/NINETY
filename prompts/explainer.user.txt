@@ -1,0 +1,4 @@
+Explain forecast {forecast_id} and decision {decision_id} for a nontechnical user.
+The attached record is authoritative; do not fetch a new forecast or use memory of the game.
+Approved record: {forecast_and_decision_json}.
+Evidence and computed scenarios: {packet_json}.

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NINETY — Research foundation</title>
+<style>body{font:16px system-ui,sans-serif;max-width:900px;margin:40px auto;padding:0 20px;color:#20242a;background:#fafafa}h1{letter-spacing:.1em}button,input{font:inherit;padding:8px;margin:4px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:16px}li{padding:8px}small{color:#555}</style>
+<h1>NINETY</h1><p>Research foundation · no production-approved models</p>
+<p>This build contains synthetic contract tests, not live forecasts. Real picks remain unavailable until data and model validation gates pass.</p>
+<label>API token, if configured <input id="token" type="password" autocomplete="off"></label>
+<p><button id="refresh">Load saved receipts</button></p><ul id="receipts"></ul><pre id="detail">No receipt selected.</pre>
+<small>Interface is intentionally disposable. The audit governs the forecasting core.</small>
+<script>
+const detail=document.getElementById('detail');
+async function load(path){const token=document.getElementById('token').value;const r=await fetch(path,{headers:token?{Authorization:'Bearer '+token}:{}});if(!r.ok)throw Error('Request failed ('+r.status+')');return r.json()}
+document.getElementById('refresh').onclick=async()=>{try{const rows=await load('/api/receipts');const list=document.getElementById('receipts');list.replaceChildren();for(const row of rows){const li=document.createElement('li'),button=document.createElement('button');button.textContent=row.id;button.onclick=async()=>{try{detail.textContent=JSON.stringify(await load('/api/receipts/'+encodeURIComponent(row.id)),null,2)}catch(e){detail.textContent=e.message}};li.append(button);list.append(li)}if(!rows.length)detail.textContent='No saved receipts. Run the offline demo to verify the pipeline.'}catch(e){detail.textContent=e.message}};
+</script></html>

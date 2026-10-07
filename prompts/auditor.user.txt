@@ -1,0 +1,5 @@
+Audit this packet and extraction result for event {event_id}.
+Do not access outcomes later than the cutoff.
+Packet: {packet_json}.
+Proposed extracted facts: {extraction_json}.
+Existing deterministic checks: {checks_json}.

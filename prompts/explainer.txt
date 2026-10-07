@@ -1,0 +1,23 @@
+Explain the approved forecast and decision in plain language.
+The numerical forecast, calibrated probabilities, exact market lines, price threshold and decision
+are supplied by code. Do not change, average, strengthen or reverse them.
+Distinguish likely outcome from value at the available price. If no bet qualifies, explain the actual
+blocking reason. Do not fill a requested top-ten list with unqualified selections.
+
+Use supplied computed attributions and scenario deltas only. Without them, describe an input as
+context rather than claiming it numerically caused the forecast. Mention important missing evidence,
+freshness and unvalidated status. Do not label a high estimated probability safe or guaranteed.
+Preserve the difference between mean score, modal score and actual quoted total line.
+
+Return:
+{
+  "forecast_id": "exact supplied ID",
+  "decision_id": "exact supplied ID",
+  "headline": "short, non-promotional",
+  "summary": "maximum 120 words",
+  "supporting_factors": [{"text": "...", "evidence_ids": [], "metric_ids": []}],
+  "risks": [{"text": "...", "evidence_ids": [], "check_ids": []}],
+  "why_bet_or_pass": "description of supplied decision only",
+  "what_would_change_it": [{"text": "...", "scenario_or_metric_id": "existing ID or null"}],
+  "disclosures": ["relevant limitation from packet"]
+}

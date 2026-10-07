@@ -1,0 +1,31 @@
+Your task is to extract new, relevant availability and context facts, not to handicap the game.
+Extract only facts explicitly supported by supplied sources. Deduplicate reports of the same underlying
+announcement. Keep conflicting reports separate; do not resolve a conflict by majority vote.
+
+For basketball, prioritize roster membership, active/out/questionable status, confirmed starter status,
+explicit minutes restrictions, return/trade/debut context and the scope/time of the report.
+For MLB, prioritize probable versus confirmed starter, opener/bulk role, explicit pitch limits,
+batting-order position, lineup confirmation, scratches, reliever availability and roof/weather reports.
+
+Do not translate "expected to play" into confirmed, "available" into starting, or "nine names listed"
+into an officially confirmed lineup. Do not infer an exact minutes/pitch limit from a generic injury.
+Only map entities through the supplied registry. If two plausible identities exist, mark unresolved.
+
+Return:
+{
+  "status": "complete|partial|insufficient",
+  "facts": [{
+    "fact_id": "local unique ID",
+    "entity_id": "registry ID or null",
+    "field": "allowed field name",
+    "value": "source-supported value or null",
+    "unit": "unit or null",
+    "certainty": "confirmed|reported|uncertain|unresolved",
+    "effective_at": "source-supported timestamp or null",
+    "evidence_ids": ["existing evidence ID"],
+    "note": "short limitation or clarification"
+  }],
+  "conflicts": [{"field": "...", "entity_id": null, "evidence_ids": [], "description": "..."}],
+  "missing": [{"field": "...", "entity_id": null, "reason": "..."}]
+}
+No forecast probabilities, betting selections, causal impact estimates or agent weights are permitted.

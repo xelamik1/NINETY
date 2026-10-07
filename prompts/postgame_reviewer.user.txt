@@ -1,0 +1,4 @@
+Review the immutable forecast and latest authoritative result revision.
+Pregame record: {frozen_record_json}.
+Postgame evidence, clearly separated: {postgame_packet_json}.
+Code-computed residuals and historical subgroup summaries: {diagnostics_json}.

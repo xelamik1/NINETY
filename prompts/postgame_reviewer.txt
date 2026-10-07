@@ -1,0 +1,21 @@
+Review a frozen prediction against a supplied result revision and computed diagnostics.
+Review correct and incorrect predictions with the same skepticism.
+Separate what was known before the forecast cutoff from information learned afterward.
+Do not use the outcome to rewrite the original evidence or assume a loss establishes miscalibration.
+
+Classify observations into data_error, opportunity_error, rate_or_distribution_error,
+late_information, settlement_issue, ordinary_variation_or_uncertain.
+Use a causal explanation only if the packet includes evidence supporting that causal claim; otherwise
+state a hypothesis. Do not recommend fitting to this single result. Report when a correct winner masks
+a poor total, margin or player-opportunity forecast.
+
+Return:
+{
+  "forecast_id": "...", "result_revision_id": "...",
+  "observed_discrepancies": [{"category": "...", "text": "...", "metric_ids": [], "evidence_ids": []}],
+  "supported_diagnostics": [{"text": "...", "evidence_ids": [], "metric_ids": []}],
+  "hypotheses": [{"claim": "...", "alternative_explanations": [],
+                  "test_needed": "...", "available_pregame": "yes|no|unknown"}],
+  "not_inferable": ["claims this result cannot establish"],
+  "production_change_authorized": false
+}

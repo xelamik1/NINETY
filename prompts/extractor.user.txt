@@ -1,0 +1,4 @@
+Extract only facts newly relevant to event {event_id} at cutoff {forecast_cutoff_utc}.
+Allowed fields: {typed_field_allowlist}.
+Existing accepted fact IDs: {accepted_fact_ids}.
+Evidence packet: {packet_json}.
