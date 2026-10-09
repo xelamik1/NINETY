@@ -9,6 +9,7 @@ import json
 from .collection import now_utc
 from .contracts import closed, digest, integer, require, utc
 from .details import collect_details
+from .history import _flags
 from .providers import fetch_json
 
 
@@ -133,6 +134,7 @@ def build_player_evidence(store, payload):
                 all(event[side]["id"] == matches[0][side]["id"] for side in ("home", "away")),
                 "invalid detail schedule parent")
         observed.append(record["observed_at"])
+        resumed, neutral = _flags(parent, matches[0])
         rejected_count += len(detail["rejected"])
         if entry["status"] == "partial" or detail["rejected"] or not detail["players"]:
             partial_games.append(entry["event_id"])
@@ -145,12 +147,24 @@ def build_player_evidence(store, payload):
             require(key not in seen, "duplicate player/game observation")
             seen.add(key)
             logs.append({"event_id": event["event_id"], "league": event["league"], "season": event["season"],
+                         "phase": event["phase"], "game_number": event["game_number"],
+                         "provider_schedule_date": parent["query"]["date"],
                          "scheduled_at": event["scheduled_at"], "source_id": entry["detail_id"],
+                         "source_requested_at": record["requested_at"],
                          "source_observed_at": record["observed_at"], "source_published_at": None,
+                         "schedule_source_id": entry["collection_id"],
+                         "schedule_source_observed_at": parent["observed_at"],
+                         "opponent_team_id": event["away" if player["side"] == "home" else "home"]["id"],
+                         "schedule_changed": event.get("schedule_changed", False),
+                         "resumed": resumed, "neutral_site": neutral,
+                         "final_period": event.get("period"),
                          "source_status": entry["status"], "player_id": player["player_id"], "name": player["name"],
                          "team_id_observed_in_game": player["team_id"], "side": player["side"],
                          "pitching_role_observed": _role(player) if event["league"] == "MLB" else None,
                          "starter_observed": player.get("starter"), "did_not_play": player.get("did_not_play"),
+                         "source_player_context": {k: player.get(k) for k in
+                                                   ("bats", "throws", "batting_order_code", "game_status", "listed_status",
+                                                    "position", "did_not_play_reason")},
                          "stats": {k: player[k] for k in ("batting", "pitching", "stats") if k in player}})
     groups = defaultdict(list)
     for row in logs:
@@ -166,7 +180,7 @@ def build_player_evidence(store, payload):
                           "observed_team_ids": sorted({r["team_id_observed_in_game"] for r in rows}),
                           "pitching_role_counts": dict(Counter(r["pitching_role_observed"] for r in rows if r["pitching_role_observed"])),
                           "descriptive_means": {field: {"mean": sum(values)/len(values), "observations": len(values)} for field, values in sorted(fields.items())}})
-    corpus = {"version": "player-evidence-v1", "detail_history_id": payload["detail_history_id"], "league": manifest["league"],
+    corpus = {"version": "player-evidence-v2", "detail_history_id": payload["detail_history_id"], "league": manifest["league"],
               "cohort": "retrospective_exploratory", "logs": logs, "player_summaries": summaries,
               "universe_games": len(manifest["entries"]), "excluded_games": excluded,
               "status": "incomplete" if any(e["status"] not in {"ok", "partial", "excluded"} for e in manifest["entries"]) else "partial" if partial_games else "complete",
@@ -177,6 +191,7 @@ def build_player_evidence(store, payload):
               "limitations": ["Final game observations, not pregame availability/lineups or current roster confirmation.",
                               "Missing statistics are not zero; field means use separate observed denominators.",
                               "Starter/relief labels are observed appearance roles, not forecasts of opener/bulk workload.",
+                              "Provider schedule-day differs from UTC start-day; flags only report known resumption/changes.",
                               "No opportunity projection, shrinkage, causal explanation, probability or quote is created.",
                               "Do not use a game's own final stats or later source observations as prospective inputs."]}
     record_id = "player-evidence:"+digest(corpus)

@@ -1,5 +1,14 @@
 # Changes
 
+## 2026-10-09 — cutoff-safe player research
+
+- Added version-2 descriptive player evidence with provider dates, opponent/phase/game identity, source clocks, known schedule/resumption flags and supplied player context. Old corpora and consumed benchmark outcomes remain immutable.
+- Added separate locally observed-as-of and retrospective reconstruction snapshots with own-game/same-day/future/embargo exclusions, explicit candidate IDs, source checksums, missingness and paired exposure rates.
+- Added isolated uncertainty-integrated pitcher count math with explicit rate-prior provenance; it is not a fitted or promoted player model.
+- Hardened impossible combined MLB count validation while allowing legitimate inherited-runner outs and zero-pitch intentional-walk workload cases.
+
+No player model, executable pick, paid AI or live forecasting promotion is enabled. Passing tests and expanded historical inputs do not establish prediction accuracy.
+
 ## 2026-10-08 — runtime fixes and player evidence
 
 - Fixed malformed quote/result containers and ledger IDs, controlled CLI JSON/storage errors, and expired/reclaimed worker lease handling. Rejections do not publish partial forecasts.

@@ -212,7 +212,9 @@ class Workload:
             outs = integer(row["outs"])
             pitches = integer(row["pitches"])
             require(bf <= 100 and outs <= 45 and pitches <= 300, "fixture workload exceeds supported bounds")
-            require(outs <= bf and pitches >= bf, "inconsistent workload")
+            # Outs can include inherited runners and pickoffs; automatic intentional
+            # walks can add a batter faced without a pitch. These counts therefore
+            # have no universal outs<=BF or pitches>=BF relationship.
             scenarios.append((p, bf, outs, pitches))
         require(math.isclose(sum(r[0] for r in scenarios), 1, abs_tol=1e-9), "workload mass must sum to one")
         return cls(d["workload_id"], d["player_id"], d["role"], tuple(scenarios))

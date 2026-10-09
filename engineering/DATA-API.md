@@ -56,7 +56,7 @@ Known season, phase and game number must also agree. Supplied provider calendar 
 
 The raw feed is archived, but normalized game stats deliberately exclude provider `seasonStats`: those may include the game being examined or later corrections. Do not use a finished game's boxscore as features for predicting that same game. All detail records have `pregame_feature_ready=false` until a separate cutoff-safe feature builder exists.
 
-MLB batting includes AB, PA, H, R, RBI, HR, doubles, triples, walks, strikeouts and steals when present. Pitching includes Ks, BF, pitches, outs, runs/earned runs/hits/HR allowed, walks and game-start indicator. Baseball `4.2` innings converts to 14 outs, not 4.2 decimal innings. Conflicting innings/out counts reject the player row. Observed batting orders do not imply verified pregame confirmation.
+MLB batting includes AB, PA, H, R, RBI, HR, doubles, triples, walks, hit-by-pitch, strikeouts and steals when present. Pitching includes Ks, BF, pitches, outs, runs/earned runs/hits/HR allowed, walks, hit-by-pitch and game-start indicator. Known mutually exclusive count subsets cannot exceed their supplied BF/PA denominators; missing components are not filled with zero. Intentional walks are not counted twice. Baseball `4.2` innings converts to 14 outs, not 4.2 decimal innings. Conflicting innings/out counts reject the player row. Observed batting orders do not imply verified pregame confirmation. Previously saved normalized records remain unchanged when the adapter gains a field.
 
 Basketball stats join by column keys, not fixed offsets; missing columns stay null. Minutes retain provider precision. DNP without stats stays unknown rather than becoming a zero-performance game. Generic DNP reason fields on players who actually played are not interpreted as injuries. Summary injury sections remain unverified, not authoritative complete availability reports.
 
@@ -99,10 +99,36 @@ Correct and incorrect predictions receive the same cached deterministic residual
 ## Historical player evidence
 
 - `history-details`: `history_id`, optional `start`, `end`, `max_games` (1–50, default 20), `retry_partial` (default false). Use a complete saved schedule manifest; the chosen range must be inside it and precede acquisition day. Only final regular-season events are collected. Cache usable final details, explicitly retain failed/excluded/uncollected events, and stop on disabled/throttled access. A partial boxscore is reused unless retry is requested; a live detail cannot become a final-history cache hit.
-- `player-evidence`: `detail_history_id`. Freeze exact detail/schedule lineage, player/game observations, game-observed team membership and observed pitching roles. Preserve separate field denominators, known zeros, unknowns, nested shot counts, partial/empty games and rejected-row counts. These are descriptive evidence summaries, not opportunity forecasts, current-roster assertions or player distributions.
+- `player-evidence`: `detail_history_id`. Freeze exact detail/schedule lineage, player/game observations, game-observed team membership and observed pitching roles. Version 2 also retains opponent, provider schedule-day, phase, game number, known resumption/change flags, final period, and supplied handedness/order/status context. Preserve separate field denominators, known zeros, unknowns, nested shot counts, partial/empty games and rejected-row counts. These are descriptive evidence summaries, not opportunity forecasts, current-roster assertions or player distributions. Rebuilding appends a new corpus; earlier version-1 records are not rewritten.
 - `research-record` also accepts `detail-history:` and `player-evidence:` IDs.
 
-All player evidence is `retrospective_exploratory`, `forecast_ready=false` and `production_eligible=false`. Final participation does not prove past pregame availability; a new cutoff-safe feature/opportunity layer must precede projections. No new probabilities or recommendations result from these commands.
+All player evidence is `retrospective_exploratory`, `forecast_ready=false` and `production_eligible=false`. Final participation does not prove past pregame availability. No new probabilities or recommendations result from these commands.
+
+## Cutoff-safe player snapshots
+
+`player-features` is a local research CLI operation. Send JSON on stdin, selecting a private database with `--db`:
+
+```json
+{
+  "player_evidence_id": "player-evidence:EXACT_SAVED_HASH",
+  "target_collection_id": "collection:EXACT_SAVED_HASH",
+  "event_id": "mlb:game:EXACT_PROVIDER_ID",
+  "player_ids": ["mlb:player:EXACT_PROVIDER_ID"],
+  "cutoff": "2026-10-10T12:00:00Z",
+  "mode": "local_asof",
+  "embargo_days": 2
+}
+```
+
+Use a version-2 corpus. Candidate IDs must be explicitly supplied; the operation never selects them from the target's final lineup or boxscore. IDs alone do not verify a current roster, participation or future starting role. `local_asof` (default) requires a scheduled target observed by the cutoff and includes only sources observed by that cutoff. Publication clocks remain unknown when not supplied; availability means first **local** observation, not complete provider publication history.
+
+`lagged_final_reconstruction` explicitly permits later-acquired revisions of eligible earlier games and later-observed target schedule identity. It cannot establish historical availability and is not exact replay. Both modes exclude the target event, same provider/UTC day, future and calendar-embargoed events, known changed/resumed schedules and unmodeled neutral-site context. The cutoff must precede the scheduled target start. Missing history returns `insufficient_history`, not default player numbers.
+
+Immutable snapshots verify source hashes and normalized row lineage, retain exclusions and source clocks, and include a recipe hash. MLB rates use paired sums (Ks/BF, walks/BF, hits/PA or hits/AB), not ratios of separate field means. Observed starter/relief/unknown histories stay separate; complete empirical BF/outs/pitches tuples are observations, not future workload projections. NBA/WNBA count-per-minute rates require positive exposure with second precision; coarse whole-minute stats remain descriptive counts. DNP, unlisted and unknown participation are distinct. No regulation/possession normalization is invented.
+
+Read a snapshot with `research-record` using its `player-features:` ID. Every snapshot remains `forecast_ready=false`, `pregame_feature_ready=false` and `production_eligible=false`. Roster verification, fuller history, fitted opportunity/rate models, fresh held-out evaluation and live serving integration remain pending.
+
+Research opportunity helpers implement a Beta-Binomial challenger over supplied shared-workload scenarios and an explicit provenance-bearing rate prior. No prior is fitted automatically and no hidden league rate is supplied. Integrating random BF and rate uncertainty is a model assumption, not evidence of a betting edge; manager-removal dependence and game heterogeneity need separate evaluation. [Beta-Binomial reference](https://mc-stan.org/docs/functions-reference/bounded_discrete_distributions.html).
 
 ## Resource and failure boundaries
 

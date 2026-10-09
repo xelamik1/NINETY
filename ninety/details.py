@@ -8,9 +8,9 @@ from .settings import Settings
 
 MLB_BATTING = {"at_bats": "atBats", "plate_appearances": "plateAppearances", "hits": "hits",
                "runs": "runs", "rbi": "rbi", "home_runs": "homeRuns", "doubles": "doubles",
-               "triples": "triples", "walks": "baseOnBalls", "strikeouts": "strikeOuts",
+               "triples": "triples", "walks": "baseOnBalls", "hit_by_pitch": "hitByPitch", "strikeouts": "strikeOuts",
                "stolen_bases": "stolenBases"}
-MLB_PITCHING = {"strikeouts": "strikeOuts", "walks": "baseOnBalls", "hits_allowed": "hits",
+MLB_PITCHING = {"strikeouts": "strikeOuts", "walks": "baseOnBalls", "hit_by_pitch": "hitByPitch", "hits_allowed": "hits",
                 "runs_allowed": "runs", "earned_runs": "earnedRuns", "home_runs_allowed": "homeRuns",
                 "batters_faced": "battersFaced", "pitches": "numberOfPitches", "outs": "outs",
                 "games_started": "gamesStarted", "inherited_runners": "inheritedRunners"}
@@ -35,6 +35,14 @@ def missing(value):
 def stat_counts(source, fields):
     require(isinstance(source, dict), "statistics must be an object")
     return {key: None if missing(source.get(field)) else count(source[field]) for key, field in fields.items()}
+
+
+def bounded_count_sum(stats, components, denominator, message):
+    """Known mutually exclusive outcomes are a lower bound, not missing-to-zero imputation."""
+    total = stats[denominator]
+    if total is not None:
+        observed = (stats[field] for field in components if stats[field] is not None)
+        require(sum(observed) <= total, message)
 
 
 def innings_outs(value):
@@ -107,10 +115,16 @@ def mlb_details(body, expected):
                 batting = stat_counts(game_stats.get("batting") or {}, MLB_BATTING)
                 for lower, upper in (("hits", "at_bats"), ("home_runs", "hits"), ("at_bats", "plate_appearances")):
                     require(batting[lower] is None or batting[upper] is None or batting[lower] <= batting[upper], "invalid batting counts")
+                bounded_count_sum(batting, ("at_bats", "walks", "hit_by_pitch"), "plate_appearances",
+                                  "batting outcomes exceed plate appearances")
                 pitching = stat_counts(game_stats.get("pitching") or {}, MLB_PITCHING)
                 require(pitching["games_started"] in (None, 0, 1), "invalid game-start indicator")
                 require(pitching["strikeouts"] is None or pitching["batters_faced"] is None or
                         pitching["strikeouts"] <= pitching["batters_faced"], "strikeouts exceed batters faced")
+                # Intentional walks are already part of walks; outs and pitch counts
+                # are not mutually exclusive batter outcomes and must not be added.
+                bounded_count_sum(pitching, ("strikeouts", "walks", "hits_allowed", "hit_by_pitch"), "batters_faced",
+                                  "pitching outcomes exceed batters faced")
                 ip = (game_stats.get("pitching") or {}).get("inningsPitched")
                 outs = innings_outs(ip)
                 require(outs is None or pitching["outs"] is None or outs == pitching["outs"], "innings and outs disagree")

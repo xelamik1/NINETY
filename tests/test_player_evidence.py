@@ -182,6 +182,32 @@ class PlayerEvidenceContracts(unittest.TestCase):
         self.assertEqual(_role({"pitching": {"games_started": 0, "outs": 0, "strikeouts": 0}}), "unknown")
         self.assertEqual(_role({"pitching": {"games_started": None, "outs": None}}), "not_observed_pitching")
 
+    def test_v2_preserves_cutoff_and_role_context_without_forecasting(self):
+        batch = self.details(self.history(end=START))
+        summary, corpus = self.corpus(batch)
+        row = corpus["logs"][0]
+        self.assertEqual(corpus["version"], "player-evidence-v2")
+        self.assertEqual(row["provider_schedule_date"], START)
+        self.assertEqual(row["phase"], "regular")
+        self.assertEqual(row["game_number"], 1)
+        self.assertEqual(row["opponent_team_id"], "mlb:team:2")
+        self.assertEqual(row["schedule_source_id"], batch["entries"][0]["collection_id"])
+        self.assertEqual(row["source_requested_at"], row["source_observed_at"])
+        self.assertIsNone(row["source_player_context"]["bats"])
+        self.assertIsNone(row["final_period"])
+        self.assertFalse(row["resumed"])
+        self.assertFalse(row["schedule_changed"])
+        self.assertFalse(summary["forecast_ready"])
+
+    def test_known_resumption_flag_is_retained_instead_of_assuming_completion_day(self):
+        history = self.history(end=START)
+        parent_id, _ = self.changed_record(history["entries"][0]["collection_id"], "collection",
+            lambda r: r["body"]["dates"][0]["games"][0].update(resumeDate="2025-05-03"))
+        history_id, modified = self.changed_record(history["history_id"], "history_manifest",
+            lambda r: r["entries"][0].update(collection_id=parent_id))
+        _, corpus = self.corpus(self.details({"history_id": history_id, **modified}))
+        self.assertTrue(all(r["resumed"] for r in corpus["logs"]))
+
     def test_wrong_player_side_is_not_admitted_to_history(self):
         batch = self.details()
         entry = batch["entries"][0]

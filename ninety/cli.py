@@ -17,6 +17,7 @@ from .markets import validate_market, collect_market, market_view
 from .history import backfill, build_dataset
 from .benchmark import benchmark
 from .player_evidence import backfill_details, build_player_evidence
+from .player_features import build_player_features
 
 
 MAX_INPUT_BYTES = 256*1024
@@ -37,6 +38,7 @@ def dispatch(store, command, payload):
                 "game_details_available": True, "market_snapshots_available": True,
                 "offline_benchmark_available": True,
                 "historical_player_evidence_available": True,
+                "cutoff_player_features_available": True,
                 "exact_market_mapping_available": False}
     if command == "providers":
         return provider_status()
@@ -48,6 +50,8 @@ def dispatch(store, command, payload):
         return backfill_details(store, payload)
     if command == "player-evidence":
         return build_player_evidence(store, payload)
+    if command == "player-features":
+        return build_player_features(store, payload)
     if command == "benchmark":
         return benchmark(store, payload)
     if command == "research-record":
@@ -56,7 +60,7 @@ def dispatch(store, command, payload):
                    "experiment_plan": "experiment_plan", "experiment_report": "experiment_report",
                    "research_model": "research_model", "research_prediction": "research_prediction",
                    "research_review": "research_review", "detail-history": "detail_history_manifest",
-                   "player-evidence": "player_evidence"}
+                   "player-evidence": "player_evidence", "player-features": "player_features"}
         require(isinstance(payload["record_id"], str), "research ID required")
         prefix = payload["record_id"].split(":", 1)[0]
         require(prefix in allowed, "unsupported research record")
@@ -130,7 +134,7 @@ def dispatch(store, command, payload):
 
 def main():
     parser = argparse.ArgumentParser(prog="ninety")
-    parser.add_argument("command", choices=["health", "enqueue", "job", "worker-once", "receipts", "receipt", "demo", "fixture", "settle", "providers", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "history-details", "player-evidence", "benchmark", "research-record"])
+    parser.add_argument("command", choices=["health", "enqueue", "job", "worker-once", "receipts", "receipt", "demo", "fixture", "settle", "providers", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "history-details", "player-evidence", "player-features", "benchmark", "research-record"])
     parser.add_argument("--db", default=os.environ.get("NINETY_DB", "runtime/ninety.sqlite3"))
     parser.add_argument("--league", choices=["MLB", "NBA", "WNBA"])
     parser.add_argument("--date")
@@ -155,7 +159,7 @@ def main():
             if args.command == "market" and args.as_of:
                 payload["as_of"] = args.as_of
         else:
-            payload = read_payload() if args.command in {"enqueue", "job", "receipt", "settle", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "history-details", "player-evidence", "benchmark", "research-record"} else {}
+            payload = read_payload() if args.command in {"enqueue", "job", "receipt", "settle", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "history-details", "player-evidence", "player-features", "benchmark", "research-record"} else {}
         store = Ledger(args.db)
         print(json.dumps(dispatch(store, args.command, payload), allow_nan=False))
     except (ValueError, KeyError, TypeError, UnicodeError, RecursionError, OverflowError):
