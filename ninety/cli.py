@@ -13,6 +13,8 @@ from .collection import collect, slate, provider_status
 from .providers import validate_query
 from .details import collect_details, game_view, coverage
 from .markets import validate_market, collect_market, market_view
+from .history import backfill, build_dataset
+from .benchmark import benchmark
 
 
 def dispatch(store, command, payload):
@@ -22,9 +24,26 @@ def dispatch(store, command, payload):
                 "production_models": [], "fixture_only": True,
                 "forecast_fixture_only": True, "schedule_collection_available": True,
                 "game_details_available": True, "market_snapshots_available": True,
+                "offline_benchmark_available": True,
                 "exact_market_mapping_available": False}
     if command == "providers":
         return provider_status()
+    if command == "history-backfill":
+        return backfill(store, payload)
+    if command == "history-dataset":
+        return build_dataset(store, payload)
+    if command == "benchmark":
+        return benchmark(store, payload)
+    if command == "research-record":
+        closed(payload, ("record_id",))
+        allowed = {"history": "history_manifest", "dataset": "research_dataset",
+                   "experiment_plan": "experiment_plan", "experiment_report": "experiment_report",
+                   "research_model": "research_model", "research_prediction": "research_prediction",
+                   "research_review": "research_review"}
+        require(isinstance(payload["record_id"], str), "research ID required")
+        prefix = payload["record_id"].split(":", 1)[0]
+        require(prefix in allowed, "unsupported research record")
+        return store.get(payload["record_id"], allowed[prefix])
     if command in {"collect-market", "market", "enqueue-market"}:
         closed(payload, ("venue", "instrument"), ("as_of",) if command == "market" else ("idempotency_key",) if command == "enqueue-market" else ())
         query = validate_market({"venue": payload["venue"], "instrument": payload["instrument"]})
@@ -94,7 +113,7 @@ def dispatch(store, command, payload):
 
 def main():
     parser = argparse.ArgumentParser(prog="ninety")
-    parser.add_argument("command", choices=["health", "enqueue", "job", "worker-once", "receipts", "receipt", "demo", "fixture", "settle", "providers", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market"])
+    parser.add_argument("command", choices=["health", "enqueue", "job", "worker-once", "receipts", "receipt", "demo", "fixture", "settle", "providers", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "benchmark", "research-record"])
     parser.add_argument("--db", default=os.environ.get("NINETY_DB", "runtime/ninety.sqlite3"))
     parser.add_argument("--league", choices=["MLB", "NBA", "WNBA"])
     parser.add_argument("--date")
@@ -119,7 +138,7 @@ def main():
             if args.command == "market" and args.as_of:
                 payload["as_of"] = args.as_of
         else:
-            payload = json.load(sys.stdin) if args.command in {"enqueue", "job", "receipt", "settle", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market"} else {}
+            payload = json.load(sys.stdin) if args.command in {"enqueue", "job", "receipt", "settle", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "benchmark", "research-record"} else {}
         store = Ledger(args.db)
         print(json.dumps(dispatch(store, args.command, payload), allow_nan=False))
     except (ValueError, KeyError, TypeError) as exc:

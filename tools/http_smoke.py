@@ -54,6 +54,8 @@ with tempfile.TemporaryDirectory() as directory:
         else:
             raise AssertionError("API did not start")
         assert health["fixture_only"] is True
+        assert health["offline_benchmark_available"] is True
+        assert health["production_models"] == []
         assert request("/api/providers")["settings"]["paid_calls_enabled"] is False
         query = "/api/slate?league=MLB&date=2026-10-06"
         assert request(query)["status"] == "not_collected"

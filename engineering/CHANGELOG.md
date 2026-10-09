@@ -1,5 +1,15 @@
 # Changes
 
+## 2026-10-08 — offline historical benchmark
+
+- Added quota-bounded, resumable historical schedule acquisition, immutable source manifests, final-score dataset freezes and prior-game feature lineage. Own-game, same-day and embargoed recent outcomes are excluded from features; known resumed/rescheduled and neutral games are quarantined.
+- Added separate NBA/WNBA/MLB offline logistic winner and ridge marginal-total baselines, training-only scaling, earlier-block parameter selection, separate calibration and later test blocks. No cross-league pooling or production promotion.
+- Added full-universe coverage, proper scores, reliability bins, paired day-cluster screening intervals, versioned artifacts, cached correct/wrong reviews and a guard against consuming the same final holdout in a different experiment.
+- Historical final revisions remain explicitly retrospective; missing past publication times, lineups, availability and quotes prevent exact replay, ROI or live recommendations. Winner/total candidates are separate models, not a coherent joint score model.
+- Added CLI research operations and regression tests; private data/reports remain local.
+
+This release enables experiments, not calibrated betting claims or a new live forecasting model.
+
 ## 2026-10-07 — game evidence and read-only venue books
 
 - Added MLB and NBA/WNBA game/player statistics, exact schedule-parent identity checks, game-time roster observations, explicit missing fields and cached coverage reports.
