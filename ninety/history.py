@@ -27,7 +27,7 @@ def validate_range(payload):
 
 
 def _snapshots(store, league, start, end, cutoff):
-    rows = store.db.execute("SELECT id,payload FROM records WHERE kind='collection' "
+    rows = store.db.execute("SELECT rowid AS insertion_order,id,payload FROM records WHERE kind='collection' "
                             "AND json_extract(payload,'$.query.league')=? "
                             "AND json_extract(payload,'$.query.date') BETWEEN ? AND ? "
                             "AND json_extract(payload,'$.observed_at')<=? ORDER BY rowid",
@@ -36,9 +36,32 @@ def _snapshots(store, league, start, end, cutoff):
     for row in rows:
         record = json.loads(row["payload"])
         key = record["query"]["date"]
-        if key not in latest or (utc(record["observed_at"]), row["id"]) > (utc(latest[key]["record"]["observed_at"]), latest[key]["id"]):
-            latest[key] = {"id": row["id"], "record": record}
+        # Equal observation clocks are possible for concurrent/low-resolution
+        # acquisitions. A content hash is not an acquisition-order clock.
+        if key not in latest or (utc(record["observed_at"]), row["insertion_order"]) > (utc(latest[key]["record"]["observed_at"]), latest[key]["insertion_order"]):
+            latest[key] = {"id": row["id"], "record": record, "insertion_order": row["insertion_order"]}
     return latest
+
+
+def reusable_historical_snapshot(record, day):
+    """Cache finalized retrospective acquisitions, not game-day previews.
+
+    A successful empty response fetched before/during the query day does not
+    establish that the completed date was empty. Even a later successful slate
+    can still contain a live, delayed or otherwise unresolved event. Such
+    observations stay immutable but must not prevent a fresh final-result read.
+    These UTC acquisition checks do not equate an event's UTC start date with
+    its provider's schedule date, or claim a historical publication timestamp.
+    """
+    if record.get("status") not in {"ok", "empty"}:
+        return False
+    requested, observed = utc(record["requested_at"]), utc(record["observed_at"])
+    if observed < requested or requested.date() <= date.fromisoformat(day):
+        return False
+    events = record["events"]
+    return all(event["status"] in {"final", "cancelled", "postponed"}
+               and (event["status"] != "final" or utc(event["scheduled_at"]) <= observed)
+               for event in events)
 
 
 def _days(start, end):
@@ -56,7 +79,7 @@ def backfill(store, payload, settings=None, transport=fetch_json, clock=now_utc,
     halted = False
     for day in _days(query["start"], query["end"]):
         row = cached.get(day)
-        if row and row["record"]["status"] in {"ok", "empty"}:
+        if row and reusable_historical_snapshot(row["record"], day):
             entry = {"date": day, "collection_id": row["id"], "status": row["record"]["status"], "cached": True}
         elif halted or attempts >= query["max_requests"]:
             entry = {"date": day, "collection_id": None, "status": "not_collected", "cached": False}

@@ -2,7 +2,7 @@
 import json
 import re
 from .contracts import require, digest, utc, closed
-from .providers import fetch_json, text, count, mlb_event, espn_event
+from .providers import fetch_json, text, count, mlb_event, espn_event, checked_response
 from .collection import now_utc, reserve_request, slate
 from .settings import Settings
 
@@ -67,6 +67,9 @@ def check_identity(actual, expected):
     require(actual["event_id"] == expected["event_id"] and actual["league"] == expected["league"], "wrong game")
     for side in ("home", "away"):
         require(actual[side]["id"] == expected[side]["id"], "wrong game participant or side")
+    for field in ("season", "phase", "game_number"):
+        if expected.get(field) not in (None, "unknown"):
+            require(actual.get(field) == expected[field], "wrong game season, phase or number")
     # A changed kickoff is preserved, not silently replaced with the older schedule.
     actual["schedule_changed"] = actual["scheduled_at"] != expected["scheduled_at"]
 
@@ -105,6 +108,7 @@ def mlb_details(body, expected):
                 for lower, upper in (("hits", "at_bats"), ("home_runs", "hits"), ("at_bats", "plate_appearances")):
                     require(batting[lower] is None or batting[upper] is None or batting[lower] <= batting[upper], "invalid batting counts")
                 pitching = stat_counts(game_stats.get("pitching") or {}, MLB_PITCHING)
+                require(pitching["games_started"] in (None, 0, 1), "invalid game-start indicator")
                 require(pitching["strikeouts"] is None or pitching["batters_faced"] is None or
                         pitching["strikeouts"] <= pitching["batters_faced"], "strikeouts exceed batters faced")
                 ip = (game_stats.get("pitching") or {}).get("inningsPitched")
@@ -220,16 +224,18 @@ def acquire_details(store, query, settings=None, transport=fetch_json, clock=now
     elif not reserve_request(store, provider, started, settings.requests_per_provider_day):
         response = {"status": "rate_limited", "error_code": "local_request_budget_exhausted", "body": None}
     else:
-        response = transport(url, timeout=settings.timeout_seconds)
+        response = checked_response(transport(url, timeout=settings.timeout_seconds))
     result.update(response)
     result["observed_at"] = utc(clock()).isoformat()
-    require(utc(result["observed_at"]) >= utc(started), "collection clock moved backwards")
+    if utc(result["observed_at"]) < utc(started):
+        result.update(status="schema_invalid", error_code="collection_clock_moved_backwards")
+        return result
     if response["status"] == "ok":
         try:
             parsed = mlb_details(response["body"], expected) if expected["league"] == "MLB" else basketball_details(response["body"], expected)
             result["detail"] = parsed
             result["status"] = "partial" if parsed["rejected"] or not parsed["players"] else "ok"
-        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
             result.update(status="schema_invalid", error_code="invalid_detail_contract")
     return result
 
@@ -254,11 +260,15 @@ def collect_details(store, query, settings=None, transport=fetch_json, clock=now
 def game_view(store, event_id, as_of=None, settings=None):
     settings = settings or Settings.load()
     cutoff = utc(as_of or now_utc())
-    rows = store.db.execute("SELECT id,payload FROM records WHERE kind='game_detail' "
+    sql = ("SELECT id,payload FROM records WHERE kind='game_detail' "
                             "AND json_extract(payload,'$.event_id')=? AND json_extract(payload,'$.observed_at')<=? "
-                            "ORDER BY json_extract(payload,'$.observed_at') DESC,rowid DESC", (event_id, cutoff.isoformat())).fetchall()
-    latest = json.loads(rows[0]["payload"]) if rows else None
-    usable = next((row for row in rows if json.loads(row["payload"])["status"] in {"ok", "partial"}), None)
+                            )
+    order = "ORDER BY json_extract(payload,'$.observed_at') DESC,rowid DESC LIMIT 1"
+    params = (event_id, cutoff.isoformat())
+    latest_row = store.db.execute(sql+order, params).fetchone()
+    latest = json.loads(latest_row["payload"]) if latest_row else None
+    usable = store.db.execute(sql+"AND json_extract(payload,'$.status') IN ('ok','partial') "+order,
+                              params).fetchone() if latest_row else None
     response = {"event_id": event_id, "as_of": cutoff.isoformat(), "forecast_ready": False,
                 "pregame_feature_ready": False, "detail": None}
     if usable is None:
@@ -266,7 +276,7 @@ def game_view(store, event_id, as_of=None, settings=None):
                 "error_code": latest["error_code"] if latest else None}
     record = json.loads(usable["payload"])
     age = max(0, (cutoff-utc(record["observed_at"])).total_seconds())
-    fallback = usable["id"] != rows[0]["id"]
+    fallback = usable["id"] != latest_row["id"]
     stale = fallback or age > settings.slate_ttl_seconds
     detail = record["detail"]
     if stale:

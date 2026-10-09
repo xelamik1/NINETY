@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 import json
 from .contracts import require, digest, utc
-from .providers import PROVIDERS, endpoint, normalize, fetch_json, validate_query
+from .providers import PROVIDERS, endpoint, normalize, fetch_json, validate_query, checked_response
 from .settings import Settings
 
 
@@ -38,16 +38,18 @@ def acquire(store, query, settings=None, transport=fetch_json, clock=now_utc):
     elif not reserve_request(store, provider, started, settings.requests_per_provider_day):
         response = {"status": "rate_limited", "error_code": "local_request_budget_exhausted", "body": None}
     else:
-        response = transport(url, timeout=settings.timeout_seconds)
+        response = checked_response(transport(url, timeout=settings.timeout_seconds))
     result.update(response)
     result["observed_at"] = utc(clock()).isoformat()
-    require(utc(result["observed_at"]) >= utc(started), "collection clock moved backwards")
+    if utc(result["observed_at"]) < utc(started):
+        result.update(status="schema_invalid", error_code="collection_clock_moved_backwards")
+        return result
     if response["status"] == "ok":
         try:
-            result.update(normalize(response["body"], query["league"]))
+            result.update(normalize(response["body"], query["league"], query["date"]))
             if result["status"] == "schema_invalid":
                 result["error_code"] = "invalid_event_contracts"
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
             result.update(status="schema_invalid", error_code="invalid_provider_schema")
     return result
 
@@ -75,21 +77,24 @@ def slate(store, query, as_of=None, settings=None):
     query = validate_query(query["league"], query["date"])
     cutoff = utc(as_of or now_utc())
     # Filter in SQL instead of silently truncating the archive to the newest 500 rows.
-    rows = store.db.execute("SELECT id,payload FROM records WHERE kind='collection' "
+    sql = ("SELECT id,payload FROM records WHERE kind='collection' "
                             "AND json_extract(payload,'$.query.league')=? AND json_extract(payload,'$.query.date')=? "
-                            "AND json_extract(payload,'$.observed_at')<=? ORDER BY json_extract(payload,'$.observed_at') DESC,rowid DESC",
-                            (query["league"], query["date"], cutoff.isoformat())).fetchall()
-    if not rows:
+                            "AND json_extract(payload,'$.observed_at')<=? ")
+    order = "ORDER BY json_extract(payload,'$.observed_at') DESC,rowid DESC LIMIT 1"
+    params = (query["league"], query["date"], cutoff.isoformat())
+    latest_row = store.db.execute(sql+order, params).fetchone()
+    if latest_row is None:
         return {"query": query, "status": "not_collected", "events": [], "as_of": cutoff.isoformat(),
                 "forecast_ready": False, "message": "No snapshot available at this cutoff."}
-    latest = json.loads(rows[0]["payload"])
-    usable = next((row for row in rows if json.loads(row["payload"])["status"] in {"ok", "empty", "partial"}), None)
+    latest = json.loads(latest_row["payload"])
+    usable = store.db.execute(sql+"AND json_extract(payload,'$.status') IN ('ok','empty','partial') "+order,
+                              params).fetchone()
     if usable is None:
         return {"query": query, "status": latest["status"], "error_code": latest["error_code"],
-                "events": [], "collection_id": rows[0]["id"], "as_of": cutoff.isoformat(), "forecast_ready": False}
+                "events": [], "collection_id": latest_row["id"], "as_of": cutoff.isoformat(), "forecast_ready": False}
     data = json.loads(usable["payload"])
     age = max(0, (cutoff-utc(data["observed_at"])).total_seconds())
-    fallback = usable["id"] != rows[0]["id"]
+    fallback = usable["id"] != latest_row["id"]
     stale = fallback or age > settings.slate_ttl_seconds
     events = data["events"]
     if stale:
@@ -98,7 +103,7 @@ def slate(store, query, as_of=None, settings=None):
             "as_of": cutoff.isoformat(), "observed_at": data["observed_at"], "published_at": None,
             "age_seconds": age, "using_last_good": fallback,
             "latest_attempt_status": latest["status"], "latest_error_code": latest["error_code"],
-            "collection_id": usable["id"], "latest_attempt_id": rows[0]["id"],
+            "collection_id": usable["id"], "latest_attempt_id": latest_row["id"],
             "rejected_count": len(data["rejected"]), "commercial_rights": data["commercial_rights"],
             "forecast_ready": False, "missing_capabilities": ["fitted_model", "exact_market_prices"]}
 

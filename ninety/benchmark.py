@@ -206,11 +206,38 @@ def _split(rows, boundaries):
     return result
 
 
+def _saved_report(store, plan_id, report_id, request):
+    """Replay immutable completed work without fitting under today's code.
+
+    Code fixes must not make old receipts unreadable, nor authorize recomputing
+    a consumed test set. The original plan/artifact hashes remain authoritative.
+    An incomplete plan is not a cache hit; the caller may resume it only under
+    its original code identity.
+    """
+    old = store.db.execute("SELECT id FROM records WHERE id=?", (report_id,)).fetchone()
+    if not old:
+        return None
+    plan = store.get(plan_id, "experiment_plan")
+    require(plan["request"] == request, "experiment ID used for different request")
+    report = store.get(report_id, "experiment_report")
+    require(report["plan_id"] == plan_id and report["dataset_id"] == request["dataset_id"], "cached experiment lineage mismatch")
+    artifact = store.get(report["artifact_id"], "research_model")
+    require(artifact["plan_id"] == plan_id and artifact["dataset_id"] == request["dataset_id"]
+            and artifact["code_hash"] == plan["code_hash"], "cached artifact lineage mismatch")
+    return {"report_id": report_id, "cached": True, "report": report, "plan": plan,
+            "frozen_code_hash": plan["code_hash"], "frozen_artifact_id": report["artifact_id"]}
+
+
 def benchmark(store, payload):
     closed(payload, ("experiment_id", "dataset_id", "train_end", "tune_end", "calibration_end"))
     experiment = identity(payload["experiment_id"])
     boundaries = [payload[k] for k in ("train_end", "tune_end", "calibration_end")]
     require(all(isinstance(d, str) and date.fromisoformat(d).isoformat() == d for d in boundaries) and boundaries[0] < boundaries[1] < boundaries[2], "ordered date cutoffs required")
+    plan_id = "experiment_plan:"+experiment
+    report_id = "experiment_report:"+experiment
+    cached = _saved_report(store, plan_id, report_id, payload)
+    if cached:
+        return cached
     dataset = store.get(payload["dataset_id"], "research_dataset")
     require(dataset["version"] == "lagged-results-v1" and dataset["row_hash"] == digest(dataset["rows"]), "unsupported/corrupt dataset")
     require(dataset["cohort"] == "retrospective_exploratory" and not dataset["production_eligible"], "benchmark cohort mismatch")
@@ -225,19 +252,22 @@ def benchmark(store, payload):
             "calibration": "fixed_alpha_1_logistic_scaling_and_empirical_total_residuals; neither_selected_using_test",
             "split_ids": {key: [r["event_id"] for r in group] for key, group in splits.items()},
             "primary_test_metric": "winner_log_loss; totals_crps", "promotion_authorized": False}
-    plan_id = "experiment_plan:"+experiment
-    report_id = "experiment_report:"+experiment
     test_ids = set(plan["split_ids"]["test"])
     # Freeze before fitting/evaluation. One experiment can resume, but a new one
     # cannot repeatedly consume the same final games to hunt a favorable result.
     with store.transaction():
+        # Another worker may have completed the same plan while this one built
+        # its candidate manifest. Never re-score the newly completed holdout.
+        cached = _saved_report(store, plan_id, report_id, payload)
+        if cached:
+            return cached
         for record in store.db.execute("SELECT id,payload FROM records WHERE kind='experiment_plan'").fetchall():
             previous = json.loads(record["payload"])
+            if record["id"] == plan_id:
+                require(previous["request"] == payload, "experiment ID used for different request")
+                require(previous["code_hash"] == code_hash, "unfinished experiment code changed; frozen plan cannot be refitted")
             require(record["id"] == plan_id or not test_ids.intersection(previous["split_ids"]["test"]), "holdout already consumed by another experiment; choose new untouched games")
         store.put(plan_id, "experiment_plan", plan, [payload["dataset_id"]])
-    old = store.db.execute("SELECT id FROM records WHERE id=?", (report_id,)).fetchone()
-    if old:
-        return {"report_id": report_id, "cached": True, "report": store.get(report_id, "experiment_report")}
     train, tune, calibration, test = [splits[k] for k in ("train", "tune", "calibration", "test")]
     x = [r["features"] for r in train]
     y = [r["label"]["home_win"] for r in train]
@@ -323,4 +353,5 @@ def benchmark(store, payload):
             report["prediction_ids"].append(pred_id)
             report["review_ids"].append(review_id)
         store.put(report_id, "experiment_report", report, [artifact_id])
-    return {"report_id": report_id, "cached": False, "report": report}
+    return {"report_id": report_id, "cached": False, "report": report, "plan": plan,
+            "frozen_code_hash": code_hash, "frozen_artifact_id": artifact_id}

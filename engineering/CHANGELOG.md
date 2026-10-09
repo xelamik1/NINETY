@@ -1,5 +1,15 @@
 # Changes
 
+## 2026-10-08 — runtime fixes and player evidence
+
+- Fixed malformed quote/result containers and ledger IDs, controlled CLI JSON/storage errors, and expired/reclaimed worker lease handling. Rejections do not publish partial forecasts.
+- Bounded Rust child input/output/exit handling; added public HTTP whole-request deadlines, child cleanup, strict JSON/size/schema boundaries and fixed-host transport.
+- Added provider calendar/season/phase/game-number validation, independent source-quote freshness checks, indexed bounded evidence reads and acquisition-order tie handling.
+- Fixed historical cache reuse of previews/live/early-empty responses. Completed benchmarks replay frozen plans/artifacts across code upgrades without refitting; changed or overlapping experiments remain blocked.
+- Added bounded historical boxscore batches and frozen descriptive MLB/NBA/WNBA player evidence with role, missingness, partial-feed and source-lineage tests.
+
+Existing benchmark outcomes remain frozen. These changes do not enable trained production forecasts, player probabilities, market-matched picks or paid AI.
+
 ## 2026-10-08 — offline historical benchmark
 
 - Added quota-bounded, resumable historical schedule acquisition, immutable source manifests, final-score dataset freezes and prior-game feature lineage. Own-game, same-day and embargoed recent outcomes are excluded from features; known resumed/rescheduled and neutral games are quarantined.

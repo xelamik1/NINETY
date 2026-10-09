@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 from .contracts import ContractError, require, closed
 from .ledger import Ledger
@@ -10,11 +11,21 @@ from .service import publish, publish_board, settle, run_one
 from .examples import fixture, final_result
 from .settings import Settings
 from .collection import collect, slate, provider_status
-from .providers import validate_query
+from .providers import validate_query, decode_json
 from .details import collect_details, game_view, coverage
 from .markets import validate_market, collect_market, market_view
 from .history import backfill, build_dataset
 from .benchmark import benchmark
+from .player_evidence import backfill_details, build_player_evidence
+
+
+MAX_INPUT_BYTES = 256*1024
+
+
+def read_payload():
+    data = sys.stdin.buffer.read(MAX_INPUT_BYTES+1)
+    require(len(data) <= MAX_INPUT_BYTES, "request too large")
+    return decode_json(data)
 
 
 def dispatch(store, command, payload):
@@ -25,6 +36,7 @@ def dispatch(store, command, payload):
                 "forecast_fixture_only": True, "schedule_collection_available": True,
                 "game_details_available": True, "market_snapshots_available": True,
                 "offline_benchmark_available": True,
+                "historical_player_evidence_available": True,
                 "exact_market_mapping_available": False}
     if command == "providers":
         return provider_status()
@@ -32,6 +44,10 @@ def dispatch(store, command, payload):
         return backfill(store, payload)
     if command == "history-dataset":
         return build_dataset(store, payload)
+    if command == "history-details":
+        return backfill_details(store, payload)
+    if command == "player-evidence":
+        return build_player_evidence(store, payload)
     if command == "benchmark":
         return benchmark(store, payload)
     if command == "research-record":
@@ -39,7 +55,8 @@ def dispatch(store, command, payload):
         allowed = {"history": "history_manifest", "dataset": "research_dataset",
                    "experiment_plan": "experiment_plan", "experiment_report": "experiment_report",
                    "research_model": "research_model", "research_prediction": "research_prediction",
-                   "research_review": "research_review"}
+                   "research_review": "research_review", "detail-history": "detail_history_manifest",
+                   "player-evidence": "player_evidence"}
         require(isinstance(payload["record_id"], str), "research ID required")
         prefix = payload["record_id"].split(":", 1)[0]
         require(prefix in allowed, "unsupported research record")
@@ -113,7 +130,7 @@ def dispatch(store, command, payload):
 
 def main():
     parser = argparse.ArgumentParser(prog="ninety")
-    parser.add_argument("command", choices=["health", "enqueue", "job", "worker-once", "receipts", "receipt", "demo", "fixture", "settle", "providers", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "benchmark", "research-record"])
+    parser.add_argument("command", choices=["health", "enqueue", "job", "worker-once", "receipts", "receipt", "demo", "fixture", "settle", "providers", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "history-details", "player-evidence", "benchmark", "research-record"])
     parser.add_argument("--db", default=os.environ.get("NINETY_DB", "runtime/ninety.sqlite3"))
     parser.add_argument("--league", choices=["MLB", "NBA", "WNBA"])
     parser.add_argument("--date")
@@ -138,12 +155,15 @@ def main():
             if args.command == "market" and args.as_of:
                 payload["as_of"] = args.as_of
         else:
-            payload = json.load(sys.stdin) if args.command in {"enqueue", "job", "receipt", "settle", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "benchmark", "research-record"} else {}
+            payload = read_payload() if args.command in {"enqueue", "job", "receipt", "settle", "collect", "slate", "enqueue-collection", "collect-game", "game", "enqueue-game", "coverage", "collect-market", "market", "enqueue-market", "history-backfill", "history-dataset", "history-details", "player-evidence", "benchmark", "research-record"} else {}
         store = Ledger(args.db)
         print(json.dumps(dispatch(store, args.command, payload), allow_nan=False))
-    except (ValueError, KeyError, TypeError) as exc:
+    except (ValueError, KeyError, TypeError, UnicodeError, RecursionError, OverflowError):
         print(json.dumps({"error": "invalid_request", "detail": "Contract rejected; inspect local tests/contracts."}))
         return 2
+    except (OSError, sqlite3.Error):
+        print(json.dumps({"error": "storage_unavailable", "detail": "Local storage could not complete the operation."}))
+        return 3
     finally:
         if store:
             store.close()

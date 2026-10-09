@@ -10,7 +10,44 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{env, net::SocketAddr, process::Stdio, sync::Arc, time::Duration};
-use tokio::{io::AsyncWriteExt, process::Command, sync::Semaphore};
+use tokio::{io::{AsyncReadExt, AsyncWriteExt}, process::{Child, Command}, sync::Semaphore};
+
+const MAX_WORKER_OUTPUT: usize = 2_000_000;
+
+#[derive(Debug, PartialEq)]
+enum ChildFailure {
+    Timeout,
+    Unavailable,
+    TooLarge,
+}
+
+async fn bounded_child(mut child: Child, payload: Vec<u8>, deadline: Duration)
+    -> Result<std::process::Output, ChildFailure> {
+    let outcome = tokio::time::timeout(deadline, async {
+        let mut stdin = child.stdin.take().ok_or(ChildFailure::Unavailable)?;
+        stdin.write_all(&payload).await.map_err(|_| ChildFailure::Unavailable)?;
+        stdin.shutdown().await.map_err(|_| ChildFailure::Unavailable)?;
+        drop(stdin);
+        let stdout = child.stdout.take().ok_or(ChildFailure::Unavailable)?;
+        let mut output = Vec::new();
+        // Detect overflow before buffering the entire child response. A child
+        // that fills stdout or refuses input is still covered by one deadline.
+        stdout.take((MAX_WORKER_OUTPUT+1) as u64).read_to_end(&mut output).await
+            .map_err(|_| ChildFailure::Unavailable)?;
+        if output.len() > MAX_WORKER_OUTPUT {
+            return Err(ChildFailure::TooLarge);
+        }
+        let status = child.wait().await.map_err(|_| ChildFailure::Unavailable)?;
+        Ok(std::process::Output { status, stdout: output, stderr: Vec::new() })
+    }).await.unwrap_or(Err(ChildFailure::Timeout));
+    if outcome.is_err() {
+        // Only terminate this owned Python child, never unrelated processes.
+        // kill_on_drop is a backstop; explicitly kill/reap on timeout/overflow.
+        let _ = child.start_kill();
+        let _ = tokio::time::timeout(Duration::from_secs(1), child.wait()).await;
+    }
+    outcome
+}
 
 #[derive(Clone)]
 struct App {
@@ -25,6 +62,14 @@ fn error(status: StatusCode, code: &str) -> ApiError {
     (status, Json(json!({"error": code})))
 }
 
+fn worker_exit_error(code: Option<i32>) -> ApiError {
+    match code {
+        Some(2) => error(StatusCode::UNPROCESSABLE_ENTITY, "contract_rejected"),
+        Some(3) => error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable"),
+        _ => error(StatusCode::BAD_GATEWAY, "worker_failed"),
+    }
+}
+
 fn authorize(app: &App, headers: &HeaderMap) -> Result<(), ApiError> {
     if let Some(token) = &app.token {
         let expected = format!("Bearer {token}");
@@ -37,23 +82,22 @@ fn authorize(app: &App, headers: &HeaderMap) -> Result<(), ApiError> {
 
 async fn bridge(app: &App, command: &str, payload: Value) -> Result<Json<Value>, ApiError> {
     let _permit = app.slots.try_acquire().map_err(|_| error(StatusCode::TOO_MANY_REQUESTS, "busy"))?;
-    let result = tokio::time::timeout(Duration::from_secs(15), async {
-        let mut child = Command::new(&app.python)
-            .args(["-m", "ninety.cli", command, "--db", &app.db])
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-            .kill_on_drop(true).spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(serde_json::to_vec(&payload)?.as_slice()).await?;
-            stdin.shutdown().await?;
+    let child = Command::new(&app.python)
+        .args(["-m", "ninety.cli", command, "--db", &app.db])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .kill_on_drop(true).spawn()
+        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "worker_unavailable"))?;
+    let encoded = serde_json::to_vec(&payload)
+        .map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "contract_rejected"))?;
+    let result = bounded_child(child, encoded, Duration::from_secs(15)).await.map_err(|failure| {
+        match failure {
+            ChildFailure::Timeout => error(StatusCode::GATEWAY_TIMEOUT, "worker_timeout"),
+            ChildFailure::Unavailable => error(StatusCode::SERVICE_UNAVAILABLE, "worker_unavailable"),
+            ChildFailure::TooLarge => error(StatusCode::BAD_GATEWAY, "response_too_large"),
         }
-        child.wait_with_output().await
-    }).await.map_err(|_| error(StatusCode::GATEWAY_TIMEOUT, "worker_timeout"))?
-      .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "worker_unavailable"))?;
+    })?;
     if !result.status.success() {
-        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, "contract_rejected"));
-    }
-    if result.stdout.len() > 2_000_000 {
-        return Err(error(StatusCode::BAD_GATEWAY, "response_too_large"));
+        return Err(worker_exit_error(result.status.code()));
     }
     let value = serde_json::from_slice(&result.stdout)
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid_worker_response"))?;
@@ -214,6 +258,61 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+
+    fn fixture_child(mode: &str) -> Child {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::child_fixture", "--ignored", "--nocapture"])
+            .env("NINETY_TEST_CHILD_MODE", mode)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+            .kill_on_drop(true).spawn().unwrap()
+    }
+
+    // Runs only as a controlled child of the tests below, without external
+    // shells, providers, Python dependencies, or changes to user processes.
+    #[test]
+    #[ignore]
+    fn child_fixture() {
+        let mode = std::env::var("NINETY_TEST_CHILD_MODE").unwrap();
+        if mode == "stall_input" {
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let mut input = Vec::new();
+        std::io::stdin().read_to_end(&mut input).unwrap();
+        if mode == "large" {
+            let _ = std::io::stdout().write_all(&vec![b'x'; MAX_WORKER_OUTPUT+1]);
+        } else if mode == "stall_output" {
+            std::thread::sleep(Duration::from_secs(60));
+        } else {
+            std::io::stdout().write_all(b"small-response").unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn worker_output_is_bounded_before_child_exit() {
+        let result = bounded_child(fixture_child("large"), b"{}".to_vec(), Duration::from_secs(5)).await;
+        assert_eq!(result.unwrap_err(), ChildFailure::TooLarge);
+    }
+
+    #[tokio::test]
+    async fn worker_deadline_covers_blocked_stdin() {
+        let result = bounded_child(fixture_child("stall_input"), vec![b'x'; 4_000_000], Duration::from_millis(250)).await;
+        assert_eq!(result.unwrap_err(), ChildFailure::Timeout);
+    }
+
+    #[tokio::test]
+    async fn worker_deadline_covers_stalled_stdout_and_exit() {
+        let result = bounded_child(fixture_child("stall_output"), b"{}".to_vec(), Duration::from_millis(250)).await;
+        assert_eq!(result.unwrap_err(), ChildFailure::Timeout);
+    }
+
+    #[tokio::test]
+    async fn normal_worker_output_is_preserved() {
+        let result = bounded_child(fixture_child("small"), b"{}".to_vec(), Duration::from_secs(5)).await.unwrap();
+        assert!(result.status.success());
+        assert!(String::from_utf8(result.stdout).unwrap().contains("small-response"));
+    }
     #[test]
     fn rejects_old_extra_request_fields() {
         assert!(serde_json::from_value::<JobRequest>(json!({
@@ -225,5 +324,13 @@ mod tests {
         let app = App { python: String::new(), db: String::new(), token: Some("test-only-token".into()),
                         slots: Arc::new(Semaphore::new(1)) };
         assert!(authorize(&app, &HeaderMap::new()).is_err());
+    }
+
+    #[test]
+    fn storage_failure_is_not_mislabeled_as_bad_user_request() {
+        assert_eq!(worker_exit_error(Some(2)).0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(worker_exit_error(Some(3)).0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(worker_exit_error(Some(1)).0, StatusCode::BAD_GATEWAY);
+        assert_eq!(worker_exit_error(None).0, StatusCode::BAD_GATEWAY);
     }
 }

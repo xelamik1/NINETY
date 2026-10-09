@@ -5,6 +5,7 @@ import math
 from .contracts import Event, Fact, Market, Workload, require, closed, digest, utc, number, integer, identity
 from .distributions import Scores, Probability, strikeout_pmf, count_probability
 from .policy import data_issues, price, decide
+from .ledger import LeaseLost
 
 REVIEW_VERSION = "deterministic-review-v1"
 
@@ -15,12 +16,20 @@ def prepare(packet):
     event = Event.parse(packet["event"])
     cutoff, completed = utc(packet["cutoff"]), utc(packet["completed_at"])
     require(completed >= cutoff, "completion precedes cutoff")
+    require(isinstance(packet["facts"], list), "facts must be a list")
+    require(isinstance(packet["markets"], list), "markets must be a list")
+    require(isinstance(packet["quotes"], dict), "quotes must be an object")
+    for quote in packet["quotes"].values():
+        require(isinstance(quote, dict) and quote, "quote must be a nonempty object")
     facts = [Fact.parse(f) for f in packet["facts"]]
     closed(packet["artifact"], ("numerical_id", "feature_id", "calibration_id", "policy_id", "kind"))
     # Only frozen acceptance fixtures are supported until fitted artifacts earn integration.
     require(packet["artifact"]["kind"] == "synthetic_fixture", "fitted artifact serving not implemented")
     require(all(isinstance(v, str) and v for v in packet["artifact"].values()), "artifact IDs required")
     require(isinstance(packet["required_fields"], list) and packet["required_fields"], "required fields required")
+    for field in packet["required_fields"]:
+        identity(field)
+    require(len(set(packet["required_fields"])) == len(packet["required_fields"]), "duplicate required field")
     issues = data_issues(facts, packet["cutoff"], packet["required_fields"])
     if cutoff >= utc(event.scheduled_at):
         temporal_class = "live_or_retrospective"
@@ -116,6 +125,13 @@ def settle(store, receipt_id, result):
     identity(result["source_id"])
     identity(result["revision_id"])
     require(isinstance(result["player_counts"], dict), "player result map required")
+    for player_id, counts in result["player_counts"].items():
+        identity(player_id)
+        require(isinstance(counts, dict), "player counts must be an object")
+        for family, count in counts.items():
+            identity(family)
+            if count is not None:
+                integer(count)
     require(result["status"] in {"final", "cancelled", "postponed", "unresolved"}, "unknown result status")
     utc(result["observed_at"])
     if result["status"] == "final":
@@ -205,8 +221,15 @@ def run_one(store):
             else:
                 result = save(store, collection, in_transaction=True) if collection is not None else publish(store, job["payload"], in_transaction=True)
             store.finish(job["id"], job["token"], result)
-    except (ValueError, KeyError, TypeError) as exc:
+    except LeaseLost:
+        # The lease may have expired or been reclaimed during I/O. Never mutate
+        # another worker's job and never retry the expired token to mark failure.
+        return {"status": "lease_lost", "job_id": job["id"], "job": store.job(job["id"])}
+    except (ValueError, KeyError, TypeError):
         # Errors returned/logged are codes, never raw provider messages or URLs.
-        with store.active_lease(job["id"], job["token"]):
-            store.finish(job["id"], job["token"], error_code="invalid_collection_contract" if is_collection or is_detail or is_market else "invalid_fixture_contract")
+        try:
+            with store.active_lease(job["id"], job["token"]):
+                store.finish(job["id"], job["token"], error_code="invalid_collection_contract" if is_collection or is_detail or is_market else "invalid_fixture_contract")
+        except LeaseLost:
+            return {"status": "lease_lost", "job_id": job["id"], "job": store.job(job["id"])}
     return store.job(job["id"])

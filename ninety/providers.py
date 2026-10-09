@@ -1,11 +1,13 @@
 """Bounded public schedule adapters. Availability is not a commercial data license."""
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 import json
+import math
 import socket
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, HTTPRedirectHandler, build_opener
 from .contracts import require, utc
+from .http_transport import fetch_public_bytes
 
 PROVIDERS = {
     "mlb_statsapi": {"leagues": ["MLB"], "adapter": "schedule-v1", "authentication": "public_read",
@@ -40,24 +42,84 @@ def reject_constant(value):
     raise ValueError("non-finite JSON number")
 
 
+def finite_float(value):
+    result = float(value)
+    require(math.isfinite(result), "non-finite JSON number")
+    return result
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, "duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def validate_json_body(body):
+    """Bound nesting before canonicalization and reject hidden nonfinite values."""
+    require(isinstance(body, dict), "provider object required")
+    pending = [(body, 0)]
+    while pending:
+        value, depth = pending.pop()
+        require(depth <= 64, "provider nesting limit exceeded")
+        if isinstance(value, dict):
+            require(all(isinstance(k, str) for k in value), "invalid JSON key")
+            pending.extend((v, depth + 1) for v in value.values())
+        elif isinstance(value, list):
+            pending.extend((v, depth + 1) for v in value)
+        elif type(value) is float:
+            require(math.isfinite(value), "non-finite JSON number")
+        else:
+            require(value is None or type(value) in (bool, int, str), "invalid JSON value")
+    return body
+
+
+def checked_response(response):
+    """Alternative transports must satisfy the same archive-safe JSON boundary."""
+    if response["status"] == "ok":
+        try:
+            validate_json_body(response["body"])
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            return {"status": "schema_invalid", "error_code": "invalid_json", "body": None}
+    return response
+
+
+def decode_json(data):
+    """Decode an object without duplicate keys, nonfinite numbers or deep trees."""
+    try:
+        body = json.loads(data, parse_constant=reject_constant, parse_float=finite_float,
+                          object_pairs_hook=unique_object)
+        return validate_json_body(body)
+    except (RecursionError, OverflowError):
+        raise ValueError("invalid JSON structure") from None
+
+
 def fetch_json(url, timeout=10, opener=None):
     """Callers supply an endpoint constructed above; redirects and retries are disabled."""
-    opener = build_opener(NoRedirect()) if opener is None else opener
+    if opener is None:
+        response = fetch_public_bytes(url, timeout)
+        if response["status"] != "ok":
+            return response
+        try:
+            return {"status": "ok", "error_code": None, "body": decode_json(response["body"])}
+        except (ValueError, UnicodeError, TypeError, RecursionError, OverflowError):
+            return {"status": "schema_invalid", "error_code": "invalid_json", "body": None}
+    # Explicit injected openers are retained for deterministic boundary tests.
     request = Request(url, headers={"Accept": "application/json", "User-Agent": "NINETY-research/0.2"})
     try:
         with opener.open(request, timeout=timeout) as response:
             data = response.read(2_000_001)
             if len(data) > 2_000_000:
                 return {"status": "schema_invalid", "error_code": "response_too_large", "body": None}
-            body = json.loads(data, parse_constant=reject_constant)
-            require(isinstance(body, dict), "provider object required")
+            body = decode_json(data)
             return {"status": "ok", "error_code": None, "body": body}
     except HTTPError as exc:
         status = "rate_limited" if exc.code == 429 else "not_found" if exc.code == 404 else "unavailable"
         return {"status": status, "error_code": "http_"+str(exc.code), "body": None}
     except (URLError, TimeoutError, socket.timeout, OSError):
         return {"status": "unavailable", "error_code": "network_failure", "body": None}
-    except (ValueError, UnicodeError, TypeError):
+    except (ValueError, UnicodeError, TypeError, RecursionError, OverflowError):
         return {"status": "schema_invalid", "error_code": "invalid_json", "body": None}
 
 
@@ -150,15 +212,19 @@ def espn_event(event, league):
             "forecast_ready": False}
 
 
-def normalize(body, league):
+def normalize(body, league, expected_date=None):
     """Preserve a partial response as partial. Empty wrappers are schema failures."""
     require(isinstance(body, dict), "provider object required")
+    if expected_date is not None:
+        validate_query(league, expected_date)
     if league == "MLB":
         require(isinstance(body.get("dates"), list) and type(body.get("totalGames")) is int,
                 "MLB schedule schema missing")
         rows = []
         for day in body["dates"]:
             require(isinstance(day, dict) and isinstance(day.get("games"), list), "MLB games missing")
+            if expected_date is not None and day.get("date") is not None:
+                require(day["date"] == expected_date, "wrong provider schedule date")
             rows.extend(day["games"])
         require(len(rows) == body["totalGames"], "incomplete MLB schedule")
     else:
@@ -166,12 +232,25 @@ def normalize(body, league):
                 and body["leagues"], "basketball scoreboard schema missing")
         expected_slug = league.lower()
         require(any(row.get("slug") == expected_slug for row in body["leagues"]), "wrong scoreboard league")
+        if expected_date is not None and body.get("day") is not None:
+            require(isinstance(body["day"], dict), "invalid provider calendar day")
+            if body["day"].get("date") is not None:
+                require(body["day"]["date"] == expected_date, "wrong provider schedule date")
         rows = body["events"]
     require(len(rows) <= 1000, "provider event limit exceeded")
     events, rejected, seen = [], [], set()
     for index, row in enumerate(rows):
         try:
+            if expected_date is not None and league == "MLB" and row.get("officialDate") is not None:
+                require(row["officialDate"] == expected_date, "wrong official game date")
             event = mlb_event(row) if league == "MLB" else espn_event(row, league)
+            if expected_date is not None and league != "MLB":
+                # Provider schedule dates are local calendar dates, not UTC dates.
+                # Support overnight/global fixtures while rejecting distant slates.
+                day_start = datetime.combine(date.fromisoformat(expected_date), datetime.min.time(), timezone.utc)
+                scheduled = utc(event["scheduled_at"])
+                require(day_start-timedelta(hours=14) <= scheduled < day_start+timedelta(hours=38),
+                        "event outside provider calendar day bounds")
             require(event["home"]["id"] != event["away"]["id"], "duplicate participant")
             require(event["event_id"] not in seen, "duplicate event")
             seen.add(event["event_id"])

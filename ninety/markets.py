@@ -4,7 +4,7 @@ import json
 import re
 from .contracts import require, closed, digest, utc
 from .collection import now_utc, reserve_request
-from .providers import fetch_json
+from .providers import fetch_json, checked_response
 from .settings import Settings
 
 
@@ -97,7 +97,8 @@ def normalize_market(query, metadata, book):
             "book_consistent": not crossed, "matched_event_id": None, "fees": None,
             "executable": False, "recommendation_ready": False,
             "blockers": ["event_and_outcome_crosswalk_unverified", "settlement_rules_unverified", "fees_unverified",
-                         "stake_specific_depth_not_evaluated"] + (["crossed_book"] if crossed else [])}
+                         "stake_specific_depth_not_evaluated"] + (["crossed_book"] if crossed else [])
+                        + (["source_quote_time_unknown"] if source_at is None else [])}
 
 
 def acquire_market(store, query, settings=None, transport=fetch_json, clock=now_utc):
@@ -106,26 +107,45 @@ def acquire_market(store, query, settings=None, transport=fetch_json, clock=now_
     result = {"query": query, "adapter": "venue-read-only-v1", "requested_at": utc(clock()).isoformat(),
               "observed_at": None, "responses": {}, "normalized": None, "status": "unavailable",
               "error_code": None, "commercial_rights": "unverified", "recommendation_ready": False}
+    previous = utc(result["requested_at"])
+    clock_invalid = False
     for kind, url in endpoints(query).items():
-        if not settings.network_enabled:
+        started = utc(clock())
+        if started < previous:
+            clock_invalid = True
+            response = {"status": "schema_invalid", "error_code": "collection_clock_moved_backwards", "body": None}
+        elif not settings.network_enabled:
             response = {"status": "disabled", "error_code": "network_disabled", "body": None}
-        elif not reserve_request(store, query["venue"], utc(clock()).isoformat(), settings.requests_per_provider_day):
+        elif not reserve_request(store, query["venue"], started.isoformat(), settings.requests_per_provider_day):
             response = {"status": "rate_limited", "error_code": "local_request_budget_exhausted", "body": None}
         else:
-            response = transport(url, timeout=settings.timeout_seconds)
-        result["responses"][kind] = {**response, "observed_at": utc(clock()).isoformat()}
+            response = checked_response(transport(url, timeout=settings.timeout_seconds))
+        observed = utc(clock())
+        result["responses"][kind] = {**response, "requested_at": started.isoformat(), "observed_at": observed.isoformat()}
+        if observed < started:
+            clock_invalid = True
+        previous = observed
+        if clock_invalid:
+            result.update(status="schema_invalid", error_code="collection_clock_moved_backwards")
+            break
         if response["status"] != "ok":
             result.update(status=response["status"], error_code=response["error_code"])
             break
     result["observed_at"] = utc(clock()).isoformat()
-    require(utc(result["observed_at"]) >= utc(result["requested_at"]), "collection clock moved backwards")
-    if len(result["responses"]) == 2 and all(r["status"] == "ok" for r in result["responses"].values()):
+    if utc(result["observed_at"]) < max(previous, utc(result["requested_at"])):
+        clock_invalid = True
+    if clock_invalid:
+        result.update(status="schema_invalid", error_code="collection_clock_moved_backwards")
+    elif len(result["responses"]) == 2 and all(r["status"] == "ok" for r in result["responses"].values()):
         try:
             result["normalized"] = normalize_market(query, result["responses"]["metadata"]["body"], result["responses"]["book"]["body"])
             source_at = result["normalized"]["source_quote_at"]
-            require(source_at is None or utc(source_at) <= utc(result["observed_at"]), "future source quote")
+            require(source_at is None or utc(source_at) <= utc(result["responses"]["book"]["observed_at"]), "future source quote")
             result["status"] = "ok"
-        except (ValueError, TypeError, KeyError, AttributeError, InvalidOperation):
+            if source_at is not None and (utc(result["observed_at"])-utc(source_at)).total_seconds() > settings.slate_ttl_seconds:
+                result["status"] = "stale"
+                result["normalized"]["blockers"].append("stale_source_quote")
+        except (ValueError, TypeError, KeyError, AttributeError, InvalidOperation, OverflowError, RecursionError):
             result.update(status="schema_invalid", error_code="invalid_market_contract", normalized=None)
     return result
 
@@ -159,8 +179,24 @@ def market_view(store, query, as_of=None, settings=None):
     record = json.loads(row["payload"])
     age = max(0, (cutoff-utc(record["observed_at"])).total_seconds())
     source_at = (record["normalized"] or {}).get("source_quote_at")
+    source_age = (cutoff-utc(source_at)).total_seconds() if source_at else None
+    normalized = record["normalized"]
+    status, error_code = record["status"], record["error_code"]
+    if normalized is not None:
+        book_at = (record.get("responses", {}).get("book") or {}).get("observed_at", record["observed_at"])
+        if source_at and utc(source_at) > utc(book_at):
+            status, error_code = "schema_invalid", "invalid_source_quote_clock"
+            normalized["blockers"] = list(dict.fromkeys(normalized["blockers"]+["future_source_quote"]))
+        elif status in {"ok", "stale"}:
+            blockers = []
+            if age > settings.slate_ttl_seconds:
+                blockers.append("stale_local_observation")
+            if source_age is not None and source_age > settings.slate_ttl_seconds:
+                blockers.append("stale_source_quote")
+            if blockers:
+                status = "stale"
+                normalized["blockers"] = list(dict.fromkeys(normalized["blockers"]+blockers))
     return {"query": query, "snapshot_id": row["id"], "observed_at": record["observed_at"], "age_seconds": age,
-            "source_quote_age_seconds": max(0, (cutoff-utc(source_at)).total_seconds()) if source_at else None,
+            "source_quote_age_seconds": source_age,
             "metadata_and_book_are_atomic": False,
-            "status": "stale" if record["status"] == "ok" and age > settings.slate_ttl_seconds else record["status"],
-            "error_code": record["error_code"], "normalized": record["normalized"], "recommendation_ready": False}
+            "status": status, "error_code": error_code, "normalized": normalized, "recommendation_ready": False}
