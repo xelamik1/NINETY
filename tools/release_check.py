@@ -14,7 +14,8 @@ private_roots = {"docs", "reports", "archive-private", "runtime", ".tools", "tar
 private_files = {"AGENTS.md", "tools/bootstrap_evidence.py", "tools/reconcile_inventory.py",
                  "tools/verify_audit.py", "prompts/manifest.json"}
 public_docs = {"README.md", "engineering/CONFIGURATION.md", "engineering/DATA-API.md",
-               "engineering/DEPLOYMENT.md", "engineering/CHANGELOG.md"}
+               "engineering/DEPLOYMENT.md", "engineering/CHANGELOG.md",
+               "engineering/SETUP-WINDOWS.md"}
 for name in paths:
     path = Path(name)
     lowered = path.name.lower()
