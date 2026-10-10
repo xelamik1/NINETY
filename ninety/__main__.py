@@ -156,6 +156,40 @@ def pull_availability(ctx, args):
     return text
 
 
+@command("snapshot-prices", "Snapshot Kalshi NBA game, total and spread prices for a date (read-only).",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+          (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"})])
+def snapshot_prices(ctx, args):
+    from datetime import date
+    from .eastern import today_eastern
+    from .sports.nba import kalshi, slate, teams
+    day = args.date or today_eastern()
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise ValueError("--date must be YYYY-MM-DD") from None
+    games = slate.pull(ctx.store, ctx.run, day, standings=False)
+    rows = kalshi.pull(ctx.store, ctx.run, day, games)
+    c = ctx.run.counts
+    lines = [f"Kalshi NBA {day}: {len(rows)} markets stored (matched {c.get('prices_matched', 0)}, "
+             f"unmatched {c.get('prices_unmatched', 0)}, ambiguous {c.get('prices_ambiguous', 0)})."]
+    for g in sorted(games, key=lambda g: g["scheduled_at"]):
+        ml = {r["selection"]: r for r in rows if r["game_id"] == g["game_id"] and r["market_type"] == "moneyline"}
+        def quote(team_id):
+            r = ml.get(team_id)
+            if not r:
+                return "-"
+            fmt = lambda v: "--" if v is None else f"{v:.2f}"
+            return f"{fmt(r['yes_bid'])}/{fmt(r['yes_ask'])}"
+        n = sum(r["game_id"] == g["game_id"] for r in rows)
+        lines.append(f"  {teams.team(g['away_id']).abbrev} {quote(g['away_id'])} @ {teams.team(g['home_id']).abbrev} "
+                     f"{quote(g['home_id'])}   ({n} markets; win price bid/ask)")
+    if ctx.run.errors:
+        lines.append("Problems:")
+        lines.extend("  - " + e for e in ctx.run.errors[:20])
+    return "\n".join(lines)
+
+
 # ---------------- runner ----------------
 
 def build_parser():
