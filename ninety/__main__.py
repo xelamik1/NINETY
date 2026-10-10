@@ -69,6 +69,25 @@ def load_teams(ctx, args):
     return f"OK: {len(rows)} {args.league} teams loaded"
 
 
+@command("pull-slate", "Pull a day's games, scores and standings from ESPN into the brain.",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league to pull"}),
+          (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"})])
+def pull_slate(ctx, args):
+    from datetime import date
+    from .eastern import today_eastern
+    from .sports.nba import slate
+    day = args.date or today_eastern()
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise ValueError("--date must be YYYY-MM-DD") from None
+    games = slate.pull(ctx.store, ctx.run, day)
+    text = slate.describe(ctx.store, day, games)
+    if ctx.run.errors:
+        text += "\nProblems:\n" + "\n".join("  - " + e for e in ctx.run.errors)
+    return text
+
+
 # ---------------- runner ----------------
 
 def build_parser():

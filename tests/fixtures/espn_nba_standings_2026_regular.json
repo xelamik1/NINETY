@@ -1,0 +1,1798 @@
+{
+ "season": {
+  "year": 2026,
+  "displayName": "2025-26"
+ },
+ "children": [
+  {
+   "name": "Eastern Conference",
+   "abbreviation": "East",
+   "standings": {
+    "seasonType": 2,
+    "season": 2026,
+    "entries": [
+     {
+      "team": {
+       "id": "8",
+       "abbreviation": "DET",
+       "displayName": "Detroit Pistons"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 0.0,
+        "displayValue": "-"
+       },
+       {
+        "type": "losses",
+        "value": 22.0,
+        "displayValue": "22"
+       },
+       {
+        "type": "playoffseed",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "type": "streak",
+        "value": 3.0,
+        "displayValue": "W3"
+       },
+       {
+        "type": "wins",
+        "value": 60.0,
+        "displayValue": "60"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "60-22"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "31-9"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "28-13"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "39-13"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "8-2"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "1",
+       "abbreviation": "ATL",
+       "displayName": "Atlanta Hawks"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 14.0,
+        "displayValue": "14"
+       },
+       {
+        "type": "losses",
+        "value": 36.0,
+        "displayValue": "36"
+       },
+       {
+        "type": "playoffseed",
+        "value": 6.0,
+        "displayValue": "6"
+       },
+       {
+        "type": "streak",
+        "value": -1.0,
+        "displayValue": "L1"
+       },
+       {
+        "type": "wins",
+        "value": 46.0,
+        "displayValue": "46"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "46-36"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "24-17"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "22-19"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "27-25"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "6-4"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "2",
+       "abbreviation": "BOS",
+       "displayName": "Boston Celtics"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "type": "losses",
+        "value": 26.0,
+        "displayValue": "26"
+       },
+       {
+        "type": "playoffseed",
+        "value": 2.0,
+        "displayValue": "2"
+       },
+       {
+        "type": "streak",
+        "value": 2.0,
+        "displayValue": "W2"
+       },
+       {
+        "type": "wins",
+        "value": 56.0,
+        "displayValue": "56"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "56-26"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "30-11"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "26-15"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "36-16"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "8-2"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "20",
+       "abbreviation": "PHI",
+       "displayName": "Philadelphia 76ers"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 15.0,
+        "displayValue": "15"
+       },
+       {
+        "type": "losses",
+        "value": 37.0,
+        "displayValue": "37"
+       },
+       {
+        "type": "playoffseed",
+        "value": 7.0,
+        "displayValue": "7"
+       },
+       {
+        "type": "streak",
+        "value": 2.0,
+        "displayValue": "W2"
+       },
+       {
+        "type": "wins",
+        "value": 45.0,
+        "displayValue": "45"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "45-37"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "23-18"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "22-19"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "27-25"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "6-4"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "19",
+       "abbreviation": "ORL",
+       "displayName": "Orlando Magic"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 15.0,
+        "displayValue": "15"
+       },
+       {
+        "type": "losses",
+        "value": 37.0,
+        "displayValue": "37"
+       },
+       {
+        "type": "playoffseed",
+        "value": 8.0,
+        "displayValue": "8"
+       },
+       {
+        "type": "streak",
+        "value": -1.0,
+        "displayValue": "L1"
+       },
+       {
+        "type": "wins",
+        "value": 45.0,
+        "displayValue": "45"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "45-37"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "25-15"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "19-20"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "26-26"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "7-3"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "28",
+       "abbreviation": "TOR",
+       "displayName": "Toronto Raptors"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 14.0,
+        "displayValue": "14"
+       },
+       {
+        "type": "losses",
+        "value": 36.0,
+        "displayValue": "36"
+       },
+       {
+        "type": "playoffseed",
+        "value": 5.0,
+        "displayValue": "5"
+       },
+       {
+        "type": "streak",
+        "value": 1.0,
+        "displayValue": "W1"
+       },
+       {
+        "type": "wins",
+        "value": 46.0,
+        "displayValue": "46"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "46-36"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "24-17"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "22-19"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "33-19"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "6-4"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "5",
+       "abbreviation": "CLE",
+       "displayName": "Cleveland Cavaliers"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 8.0,
+        "displayValue": "8"
+       },
+       {
+        "type": "losses",
+        "value": 30.0,
+        "displayValue": "30"
+       },
+       {
+        "type": "playoffseed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "type": "streak",
+        "value": 1.0,
+        "displayValue": "W1"
+       },
+       {
+        "type": "wins",
+        "value": 52.0,
+        "displayValue": "52"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "52-30"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "27-14"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "25-16"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "33-19"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "7-3"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "18",
+       "abbreviation": "NY",
+       "displayName": "New York Knicks"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 7.0,
+        "displayValue": "7"
+       },
+       {
+        "type": "losses",
+        "value": 29.0,
+        "displayValue": "29"
+       },
+       {
+        "type": "playoffseed",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "type": "streak",
+        "value": -1.0,
+        "displayValue": "L1"
+       },
+       {
+        "type": "wins",
+        "value": 53.0,
+        "displayValue": "53"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "53-29"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "30-10"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "22-19"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "35-17"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "6-4"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "14",
+       "abbreviation": "MIA",
+       "displayName": "Miami Heat"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 17.0,
+        "displayValue": "17"
+       },
+       {
+        "type": "losses",
+        "value": 39.0,
+        "displayValue": "39"
+       },
+       {
+        "type": "playoffseed",
+        "value": 10.0,
+        "displayValue": "10"
+       },
+       {
+        "type": "streak",
+        "value": 2.0,
+        "displayValue": "W2"
+       },
+       {
+        "type": "wins",
+        "value": 43.0,
+        "displayValue": "43"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "43-39"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "26-15"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "17-24"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "27-25"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "5-5"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "30",
+       "abbreviation": "CHA",
+       "displayName": "Charlotte Hornets"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 16.0,
+        "displayValue": "16"
+       },
+       {
+        "type": "losses",
+        "value": 38.0,
+        "displayValue": "38"
+       },
+       {
+        "type": "playoffseed",
+        "value": 9.0,
+        "displayValue": "9"
+       },
+       {
+        "type": "streak",
+        "value": 1.0,
+        "displayValue": "W1"
+       },
+       {
+        "type": "wins",
+        "value": 44.0,
+        "displayValue": "44"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "44-38"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "21-20"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "23-18"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "26-26"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "6-4"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "27",
+       "abbreviation": "WSH",
+       "displayName": "Washington Wizards"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 43.0,
+        "displayValue": "43"
+       },
+       {
+        "type": "losses",
+        "value": 65.0,
+        "displayValue": "65"
+       },
+       {
+        "type": "playoffseed",
+        "value": 15.0,
+        "displayValue": "15"
+       },
+       {
+        "type": "streak",
+        "value": -10.0,
+        "displayValue": "L10"
+       },
+       {
+        "type": "wins",
+        "value": 17.0,
+        "displayValue": "17"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "17-65"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "11-30"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "6-35"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "11-41"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "0-10"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "11",
+       "abbreviation": "IND",
+       "displayName": "Indiana Pacers"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 41.0,
+        "displayValue": "41"
+       },
+       {
+        "type": "losses",
+        "value": 63.0,
+        "displayValue": "63"
+       },
+       {
+        "type": "playoffseed",
+        "value": 14.0,
+        "displayValue": "14"
+       },
+       {
+        "type": "streak",
+        "value": -2.0,
+        "displayValue": "L2"
+       },
+       {
+        "type": "wins",
+        "value": 19.0,
+        "displayValue": "19"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "19-63"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "11-30"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "8-33"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "15-37"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "3-7"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "17",
+       "abbreviation": "BKN",
+       "displayName": "Brooklyn Nets"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 40.0,
+        "displayValue": "40"
+       },
+       {
+        "type": "losses",
+        "value": 62.0,
+        "displayValue": "62"
+       },
+       {
+        "type": "playoffseed",
+        "value": 13.0,
+        "displayValue": "13"
+       },
+       {
+        "type": "streak",
+        "value": -3.0,
+        "displayValue": "L3"
+       },
+       {
+        "type": "wins",
+        "value": 20.0,
+        "displayValue": "20"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "20-62"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "12-29"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "8-33"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "14-37"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "3-7"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "4",
+       "abbreviation": "CHI",
+       "displayName": "Chicago Bulls"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 29.0,
+        "displayValue": "29"
+       },
+       {
+        "type": "losses",
+        "value": 51.0,
+        "displayValue": "51"
+       },
+       {
+        "type": "playoffseed",
+        "value": 12.0,
+        "displayValue": "12"
+       },
+       {
+        "type": "streak",
+        "value": -2.0,
+        "displayValue": "L2"
+       },
+       {
+        "type": "wins",
+        "value": 31.0,
+        "displayValue": "31"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "31-51"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "18-23"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "13-28"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "19-32"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "2-8"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "15",
+       "abbreviation": "MIL",
+       "displayName": "Milwaukee Bucks"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 28.0,
+        "displayValue": "28"
+       },
+       {
+        "type": "losses",
+        "value": 50.0,
+        "displayValue": "50"
+       },
+       {
+        "type": "playoffseed",
+        "value": 11.0,
+        "displayValue": "11"
+       },
+       {
+        "type": "streak",
+        "value": -1.0,
+        "displayValue": "L1"
+       },
+       {
+        "type": "wins",
+        "value": 32.0,
+        "displayValue": "32"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "32-50"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "19-22"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "13-28"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "21-31"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "3-7"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "Western Conference",
+   "abbreviation": "West",
+   "standings": {
+    "seasonType": 2,
+    "season": 2026,
+    "entries": [
+     {
+      "team": {
+       "id": "13",
+       "abbreviation": "LAL",
+       "displayName": "Los Angeles Lakers"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 11.0,
+        "displayValue": "11"
+       },
+       {
+        "type": "losses",
+        "value": 29.0,
+        "displayValue": "29"
+       },
+       {
+        "type": "playoffseed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "type": "streak",
+        "value": 3.0,
+        "displayValue": "W3"
+       },
+       {
+        "type": "wins",
+        "value": 53.0,
+        "displayValue": "53"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "53-29"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "28-13"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "25-16"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "33-19"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "7-3"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "24",
+       "abbreviation": "SA",
+       "displayName": "San Antonio Spurs"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 2.0,
+        "displayValue": "2"
+       },
+       {
+        "type": "losses",
+        "value": 20.0,
+        "displayValue": "20"
+       },
+       {
+        "type": "playoffseed",
+        "value": 2.0,
+        "displayValue": "2"
+       },
+       {
+        "type": "streak",
+        "value": -1.0,
+        "displayValue": "L1"
+       },
+       {
+        "type": "wins",
+        "value": 62.0,
+        "displayValue": "62"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "62-20"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "32-8"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "29-12"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "36-16"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "8-2"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "22",
+       "abbreviation": "POR",
+       "displayName": "Portland Trail Blazers"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 22.0,
+        "displayValue": "22"
+       },
+       {
+        "type": "losses",
+        "value": 40.0,
+        "displayValue": "40"
+       },
+       {
+        "type": "playoffseed",
+        "value": 7.0,
+        "displayValue": "7"
+       },
+       {
+        "type": "streak",
+        "value": 2.0,
+        "displayValue": "W2"
+       },
+       {
+        "type": "wins",
+        "value": 42.0,
+        "displayValue": "42"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "42-40"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "24-17"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "18-23"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "29-23"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "7-3"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "21",
+       "abbreviation": "PHX",
+       "displayName": "Phoenix Suns"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 19.0,
+        "displayValue": "19"
+       },
+       {
+        "type": "losses",
+        "value": 37.0,
+        "displayValue": "37"
+       },
+       {
+        "type": "playoffseed",
+        "value": 8.0,
+        "displayValue": "8"
+       },
+       {
+        "type": "streak",
+        "value": 1.0,
+        "displayValue": "W1"
+       },
+       {
+        "type": "wins",
+        "value": 45.0,
+        "displayValue": "45"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "45-37"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "25-16"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "20-21"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "29-23"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "5-5"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "16",
+       "abbreviation": "MIN",
+       "displayName": "Minnesota Timberwolves"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 15.0,
+        "displayValue": "15"
+       },
+       {
+        "type": "losses",
+        "value": 33.0,
+        "displayValue": "33"
+       },
+       {
+        "type": "playoffseed",
+        "value": 6.0,
+        "displayValue": "6"
+       },
+       {
+        "type": "streak",
+        "value": 2.0,
+        "displayValue": "W2"
+       },
+       {
+        "type": "wins",
+        "value": 49.0,
+        "displayValue": "49"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "49-33"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "26-15"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "23-18"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "31-21"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "5-5"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "10",
+       "abbreviation": "HOU",
+       "displayName": "Houston Rockets"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 12.0,
+        "displayValue": "12"
+       },
+       {
+        "type": "losses",
+        "value": 30.0,
+        "displayValue": "30"
+       },
+       {
+        "type": "playoffseed",
+        "value": 5.0,
+        "displayValue": "5"
+       },
+       {
+        "type": "streak",
+        "value": 1.0,
+        "displayValue": "W1"
+       },
+       {
+        "type": "wins",
+        "value": 52.0,
+        "displayValue": "52"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "52-30"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "30-11"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "22-19"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "29-23"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "9-1"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "7",
+       "abbreviation": "DEN",
+       "displayName": "Denver Nuggets"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 10.0,
+        "displayValue": "10"
+       },
+       {
+        "type": "losses",
+        "value": 28.0,
+        "displayValue": "28"
+       },
+       {
+        "type": "playoffseed",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "type": "streak",
+        "value": 12.0,
+        "displayValue": "W12"
+       },
+       {
+        "type": "wins",
+        "value": 54.0,
+        "displayValue": "54"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "54-28"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "28-13"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "26-15"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "36-16"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "10-0"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "9",
+       "abbreviation": "GS",
+       "displayName": "Golden State Warriors"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 27.0,
+        "displayValue": "27"
+       },
+       {
+        "type": "losses",
+        "value": 45.0,
+        "displayValue": "45"
+       },
+       {
+        "type": "playoffseed",
+        "value": 10.0,
+        "displayValue": "10"
+       },
+       {
+        "type": "streak",
+        "value": -3.0,
+        "displayValue": "L3"
+       },
+       {
+        "type": "wins",
+        "value": 37.0,
+        "displayValue": "37"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "37-45"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "22-19"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "15-26"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "24-28"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "3-7"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "12",
+       "abbreviation": "LAC",
+       "displayName": "LA Clippers"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 22.0,
+        "displayValue": "22"
+       },
+       {
+        "type": "losses",
+        "value": 40.0,
+        "displayValue": "40"
+       },
+       {
+        "type": "playoffseed",
+        "value": 9.0,
+        "displayValue": "9"
+       },
+       {
+        "type": "streak",
+        "value": 1.0,
+        "displayValue": "W1"
+       },
+       {
+        "type": "wins",
+        "value": 42.0,
+        "displayValue": "42"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "42-40"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "23-18"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "19-22"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "25-27"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "6-4"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "23",
+       "abbreviation": "SAC",
+       "displayName": "Sacramento Kings"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 42.0,
+        "displayValue": "42"
+       },
+       {
+        "type": "losses",
+        "value": 60.0,
+        "displayValue": "60"
+       },
+       {
+        "type": "playoffseed",
+        "value": 14.0,
+        "displayValue": "14"
+       },
+       {
+        "type": "streak",
+        "value": -1.0,
+        "displayValue": "L1"
+       },
+       {
+        "type": "wins",
+        "value": 22.0,
+        "displayValue": "22"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "22-60"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "15-26"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "7-34"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "14-38"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "3-7"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "26",
+       "abbreviation": "UTAH",
+       "displayName": "Utah Jazz"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 42.0,
+        "displayValue": "42"
+       },
+       {
+        "type": "losses",
+        "value": 60.0,
+        "displayValue": "60"
+       },
+       {
+        "type": "playoffseed",
+        "value": 15.0,
+        "displayValue": "15"
+       },
+       {
+        "type": "streak",
+        "value": -1.0,
+        "displayValue": "L1"
+       },
+       {
+        "type": "wins",
+        "value": 22.0,
+        "displayValue": "22"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "22-60"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "14-27"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "8-33"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "12-40"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "1-9"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "29",
+       "abbreviation": "MEM",
+       "displayName": "Memphis Grizzlies"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 39.0,
+        "displayValue": "39"
+       },
+       {
+        "type": "losses",
+        "value": 57.0,
+        "displayValue": "57"
+       },
+       {
+        "type": "playoffseed",
+        "value": 13.0,
+        "displayValue": "13"
+       },
+       {
+        "type": "streak",
+        "value": -8.0,
+        "displayValue": "L8"
+       },
+       {
+        "type": "wins",
+        "value": 25.0,
+        "displayValue": "25"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "25-57"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "13-27"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "11-29"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "19-33"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "1-9"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "3",
+       "abbreviation": "NO",
+       "displayName": "New Orleans Pelicans"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 38.0,
+        "displayValue": "38"
+       },
+       {
+        "type": "losses",
+        "value": 56.0,
+        "displayValue": "56"
+       },
+       {
+        "type": "playoffseed",
+        "value": 11.0,
+        "displayValue": "11"
+       },
+       {
+        "type": "streak",
+        "value": -2.0,
+        "displayValue": "L2"
+       },
+       {
+        "type": "wins",
+        "value": 26.0,
+        "displayValue": "26"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "26-56"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "17-24"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "9-32"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "17-34"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "1-9"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "6",
+       "abbreviation": "DAL",
+       "displayName": "Dallas Mavericks"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 38.0,
+        "displayValue": "38"
+       },
+       {
+        "type": "losses",
+        "value": 56.0,
+        "displayValue": "56"
+       },
+       {
+        "type": "playoffseed",
+        "value": 12.0,
+        "displayValue": "12"
+       },
+       {
+        "type": "streak",
+        "value": 1.0,
+        "displayValue": "W1"
+       },
+       {
+        "type": "wins",
+        "value": 26.0,
+        "displayValue": "26"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "26-56"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "16-25"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "10-30"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "14-37"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "3-7"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "25",
+       "abbreviation": "OKC",
+       "displayName": "Oklahoma City Thunder"
+      },
+      "stats": [
+       {
+        "type": "gamesbehind",
+        "value": 0.0,
+        "displayValue": "-"
+       },
+       {
+        "type": "losses",
+        "value": 18.0,
+        "displayValue": "18"
+       },
+       {
+        "type": "playoffseed",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "type": "streak",
+        "value": -2.0,
+        "displayValue": "L2"
+       },
+       {
+        "type": "wins",
+        "value": 64.0,
+        "displayValue": "64"
+       },
+       {
+        "type": "total",
+        "value": null,
+        "displayValue": "64-18"
+       },
+       {
+        "type": "home",
+        "value": null,
+        "displayValue": "34-7"
+       },
+       {
+        "type": "road",
+        "value": null,
+        "displayValue": "30-10"
+       },
+       {
+        "type": "vsconf",
+        "value": null,
+        "displayValue": "41-11"
+       },
+       {
+        "type": "lasttengames",
+        "value": null,
+        "displayValue": "7-3"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
