@@ -93,6 +93,8 @@ create table if not exists public.games (
 );
 create index if not exists games_game_observed on public.games (game_id, observed_at desc);
 create index if not exists games_league_sched on public.games (league_id, scheduled_at);
+create index if not exists games_home on public.games (home_id);
+create index if not exists games_away on public.games (away_id);
 
 create table if not exists public.team_records (
   id text primary key,
@@ -124,6 +126,7 @@ create table if not exists public.player_game_logs (
 );
 create index if not exists pgl_player on public.player_game_logs (player_id, game_id);
 create index if not exists pgl_game on public.player_game_logs (game_id);
+create index if not exists pgl_team on public.player_game_logs (team_id);
 
 create table if not exists public.availability (
   id text primary key,
@@ -141,6 +144,8 @@ create table if not exists public.availability (
 );
 create index if not exists availability_player_observed on public.availability (player_id, observed_at desc);
 create index if not exists availability_game on public.availability (game_id);
+create index if not exists availability_team on public.availability (team_id);
+create index if not exists availability_league on public.availability (league_id);
 
 create table if not exists public.price_snapshots (
   id text primary key,
@@ -164,6 +169,8 @@ create table if not exists public.price_snapshots (
 );
 create index if not exists prices_game_observed on public.price_snapshots (game_id, observed_at desc);
 create index if not exists prices_instrument on public.price_snapshots (venue, instrument, observed_at desc);
+create index if not exists prices_league on public.price_snapshots (league_id);
+create index if not exists prices_player on public.price_snapshots (player_id);
 
 create table if not exists public.results (
   id text primary key,
@@ -179,6 +186,7 @@ create table if not exists public.results (
   created_at timestamptz not null default now()
 );
 create index if not exists results_game on public.results (game_id, observed_at desc);
+create index if not exists results_league on public.results (league_id);
 
 -- ---------- models & prompts (status columns mutable) ----------
 
@@ -212,6 +220,8 @@ create table if not exists public.ratings (
   created_at timestamptz not null default now()
 );
 create index if not exists ratings_team_asof on public.ratings (team_id, as_of desc);
+create index if not exists ratings_league on public.ratings (league_id);
+create index if not exists ratings_model on public.ratings (model_version);
 
 create table if not exists public.prompt_versions (
   prompt_hash text primary key,
@@ -261,6 +271,10 @@ create table if not exists public.forecasts (
 );
 create index if not exists forecasts_game on public.forecasts (game_id, market_type);
 create index if not exists forecasts_player on public.forecasts (player_id);
+create index if not exists forecasts_league on public.forecasts (league_id);
+create index if not exists forecasts_model on public.forecasts (model_version);
+create index if not exists forecasts_price on public.forecasts (price_snapshot_id);
+create index if not exists forecasts_prompt on public.forecasts (prompt_hash);
 
 -- ---------- the AFTER slot ----------
 
@@ -281,6 +295,8 @@ create table if not exists public.reviews (
   created_at timestamptz not null default now()
 );
 create index if not exists reviews_forecast on public.reviews (forecast_id);
+create index if not exists reviews_result on public.reviews (result_id);
+create index if not exists reviews_prompt on public.reviews (prompt_hash);
 
 -- ---------- learning ----------
 
@@ -349,8 +365,18 @@ create table if not exists public.ai_calls (
   created_at timestamptz not null default now()
 );
 create index if not exists ai_calls_created on public.ai_calls (created_at);
+create index if not exists ai_calls_run on public.ai_calls (run_id);
+create index if not exists ai_calls_prompt on public.ai_calls (prompt_hash);
+
+create index if not exists teams_league on public.teams (league_id);
+create index if not exists players_league on public.players (league_id);
+create index if not exists players_team on public.players (last_team_id);
+create index if not exists model_versions_league on public.model_versions (league_id, kind);
+create index if not exists lessons_league on public.lessons (league_id, status);
+create index if not exists experiments_league on public.experiments (league_id);
 
 -- ---------- triggers ----------
+-- create or replace (no DROP) so re-running is safe and Supabase does not flag it as destructive.
 
 do $$
 declare t text;
@@ -358,30 +384,24 @@ begin
   foreach t in array array['games','team_records','player_game_logs','availability',
                            'price_snapshots','results','ratings','forecasts','reviews',
                            'ai_calls','links'] loop
-    execute format('drop trigger if exists %I_append_only on public.%I', t, t);
-    execute format('create trigger %I_append_only before update or delete on public.%I
+    execute format('create or replace trigger %I_append_only before update or delete on public.%I
                     for each row execute function public.forbid_change()', t, t);
   end loop;
 end $$;
 
-drop trigger if exists model_versions_status_only on public.model_versions;
-create trigger model_versions_status_only before update or delete on public.model_versions
+create or replace trigger model_versions_status_only before update or delete on public.model_versions
   for each row execute function public.only_mutable_columns('status', 'approved_by', 'approved_at', 'metrics');
 
-drop trigger if exists prompt_versions_status_only on public.prompt_versions;
-create trigger prompt_versions_status_only before update or delete on public.prompt_versions
+create or replace trigger prompt_versions_status_only before update or delete on public.prompt_versions
   for each row execute function public.only_mutable_columns('status', 'eval_score');
 
-drop trigger if exists lessons_status_only on public.lessons;
-create trigger lessons_status_only before update or delete on public.lessons
+create or replace trigger lessons_status_only before update or delete on public.lessons
   for each row execute function public.only_mutable_columns('status', 'tested_on', 'prompt_injectable', 'decided_at');
 
-drop trigger if exists experiments_status_only on public.experiments;
-create trigger experiments_status_only before update or delete on public.experiments
+create or replace trigger experiments_status_only before update or delete on public.experiments
   for each row execute function public.only_mutable_columns('result', 'decision', 'decided_at');
 
-drop trigger if exists runs_finish_only on public.runs;
-create trigger runs_finish_only before update or delete on public.runs
+create or replace trigger runs_finish_only before update or delete on public.runs
   for each row execute function public.only_mutable_columns('finished_at', 'status', 'counts', 'errors', 'cost_usd');
 
 -- ---------- row level security: on, no public policies ----------
