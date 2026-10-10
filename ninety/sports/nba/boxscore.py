@@ -84,12 +84,18 @@ def _instant(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def _upsert_players(store, players):
+def _upsert_players(store, players, cache=None):
+    """`cache` (player_id -> last stored row) saves one database read per player in long backfills."""
+    cache = {} if cache is None else cache
     for row in players:
-        existing = store.get("players", {"player_id": row["player_id"]})
+        existing = cache.get(row["player_id"]) or store.get("players", {"player_id": row["player_id"]})
         if existing and existing.get("last_seen_at") and _instant(existing["last_seen_at"]) > _instant(row["last_seen_at"]):
             row = {**row, "last_team_id": existing["last_team_id"], "last_seen_at": existing["last_seen_at"]}
+        if existing and all(existing.get(k) == row[k] for k in row if k != "last_seen_at")                 and _instant(existing["last_seen_at"]) == _instant(row["last_seen_at"]):
+            cache[row["player_id"]] = existing
+            continue
         store.upsert("players", row)
+        cache[row["player_id"]] = row
 
 
 def _latest_logs(store, game_id):
@@ -99,9 +105,9 @@ def _latest_logs(store, game_id):
     return latest
 
 
-def store_game(store, players, logs):
+def store_game(store, players, logs, cache=None):
     """Write players + changed logs. Returns (new, unchanged)."""
-    _upsert_players(store, players)
+    _upsert_players(store, players, cache)
     latest = _latest_logs(store, logs[0]["game_id"]) if logs else {}
     new = unchanged = 0
     for row in logs:
@@ -113,8 +119,9 @@ def store_game(store, players, logs):
     return new, unchanged
 
 
-def pull(store, run, games, fetch=providers.fetch_json, now=None):
-    """Fetch + store box scores for the final games in `games`."""
+def pull(store, run, games, fetch=providers.fetch_json, now=None, cache=None):
+    """Fetch + store box scores for the final games in `games`. Returns {"stored": n, "failed": n}."""
+    outcome = {"stored": 0, "failed": 0}
     observed_at = (now or datetime.now(timezone.utc)).isoformat()
     finals = [g for g in games if g["status"] == "final"]
     run.count("games_final", len(finals))
@@ -124,15 +131,19 @@ def pull(store, run, games, fetch=providers.fetch_json, now=None):
         response = fetch(summary_url(game))
         if response["status"] != "ok":
             run.error(f"{game['game_id']}: summary {response['status']} ({response['error_code']})")
+            outcome["failed"] += 1
             continue
         try:
             players, logs, rejected = parse(response["body"], game, observed_at)
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             run.error(f"{game['game_id']}: summary rejected ({exc})")
+            outcome["failed"] += 1
             continue
-        new, same = store_game(store, players, logs)
+        new, same = store_game(store, players, logs, cache)
+        outcome["stored"] += 1
         run.count("boxscores", 1)
         run.count("logs_new", new)
         run.count("logs_unchanged", same)
         if rejected:
             run.error(f"{game['game_id']}: {len(rejected)} player rows failed validation")
+    return outcome

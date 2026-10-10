@@ -159,10 +159,14 @@ def _insert_changed(store, table, rows, key_fields, fields):
     return new, unchanged
 
 
-def pull(store, run, day, fetch=providers.fetch_json, now=None):
-    """Fetch scoreboard + standings for one date and store what changed. Returns game rows."""
+def pull(store, run, day, fetch=providers.fetch_json, now=None, standings=True, load_teams=True):
+    """Fetch scoreboard (+ standings) for one date and store what changed. Returns game rows.
+
+    Backfills pass standings=False: today's standings say nothing about a past date.
+    """
     observed_at = (now or datetime.now(timezone.utc)).isoformat()
-    run.count("teams", store.upsert("teams", teams.store_rows()))
+    if load_teams:
+        run.count("teams", store.upsert("teams", teams.store_rows()))
     games = []
     response = fetch(scoreboard_url(day))
     if response["status"] != "ok":
@@ -182,6 +186,8 @@ def pull(store, run, day, fetch=providers.fetch_json, now=None):
                 run.error(f"unmatched team in {item['game_id']}: {' @ '.join(item['teams'])}")
             if rejected:
                 run.error(f"{len(rejected)} scoreboard events failed validation")
+    if not standings:
+        return games
     espn_year = espn_season_year(day)
     response = fetch(standings_url(espn_year))
     if response["status"] != "ok":
