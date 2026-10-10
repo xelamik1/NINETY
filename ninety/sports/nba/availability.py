@@ -1,0 +1,182 @@
+"""NBA availability snapshots: ESPN injuries feed + starters from game summaries.
+
+Rules kept here:
+- Source is labelled `espn_unofficial`: ESPN's list is news-based, not the official
+  NBA injury report (that's P1.5b).
+- Every pull is a new timestamped snapshot. Nothing is overwritten, so later steps
+  can ask "what did we know at the forecast cutoff?".
+- A player who is NOT listed is unknown, not healthy. We never write "available"
+  for unlisted players. Instead each team gets one `team_snapshot` row per pull
+  ("we checked this team at time T and N players were listed"), so "checked and
+  nothing listed" can be told apart from "never checked".
+- ESPN's "Day-To-Day" is not an official NBA designation, so it is stored as
+  `day_to_day`, not translated to "questionable". Unrecognised statuses -> `unknown`
+  with ESPN's words kept in raw.
+- If the team an entry is grouped under disagrees with the player's own team field,
+  team_id is left empty and the row is flagged. No guessing.
+- Starters are stored only when ESPN publishes them in the game summary (close to tip).
+"""
+from datetime import datetime, timezone
+import hashlib
+import json
+import re
+from ... import details, providers
+from . import teams
+
+INJURIES_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries"
+SOURCE = "espn_unofficial"
+LINEUP_SOURCE = "espn_summary_lineup"
+STATUS = {"out": "out", "out for season": "out", "doubtful": "doubtful", "questionable": "questionable",
+          "probable": "probable", "day-to-day": "day_to_day"}
+_PLAYER_LINK = re.compile(r"/id/(\d{1,12})(?:/|$)")
+
+
+def _row_id(content, observed_at):
+    digest = hashlib.sha256(json.dumps([content, observed_at], sort_keys=True).encode()).hexdigest()
+    return f"avail:{digest[:32]}"
+
+
+def _row(content, observed_at):
+    return {"id": _row_id(content, observed_at), **content, "observed_at": observed_at}
+
+
+def espn_player_id(athlete):
+    """ESPN's injury feed has no athlete id field; the id is in the player-page links."""
+    found = set()
+    for link in athlete.get("links") or []:
+        href = str((link or {}).get("href", "")) if isinstance(link, dict) else ""
+        match = _PLAYER_LINK.search(href)
+        if match and "/nba/player/" in href:
+            found.add(match.group(1))
+    return found.pop() if len(found) == 1 else None    # none or conflicting ids -> no guess
+
+
+def _timestamp(value):
+    try:
+        return providers.timestamp(value) if value else None
+    except ValueError:
+        return None
+
+
+def parse_injuries(body, observed_at):
+    """Injuries JSON -> (players to make sure exist, availability rows, problems)."""
+    if not isinstance(body, dict) or not isinstance(body.get("injuries"), list) or not body["injuries"]:
+        raise ValueError("injuries schema missing")
+    players, rows, problems = [], [], []
+    for group in body["injuries"]:
+        group_team = teams.resolve("espn_id", str(group.get("id")))
+        if group_team == teams.UNMATCHED:
+            problems.append(f"unmatched injury team group {group.get('id')}")
+            continue
+        entries = group.get("injuries") or []
+        for entry in entries:
+            athlete = entry.get("athlete") or {}
+            espn_id = espn_player_id(athlete)
+            if espn_id is None:
+                problems.append(f"{teams.team(group_team).abbrev}: injury entry without player id skipped")
+                continue
+            own = (athlete.get("team") or {}).get("id")
+            own_team = teams.resolve("espn_id", str(own)) if own is not None else group_team
+            conflict = own_team != group_team
+            team_id = None if conflict else group_team
+            if conflict:
+                other = teams.team(own_team).abbrev if teams.team(own_team) else f"ESPN team {own}"
+                problems.append(f"{athlete.get('displayName')}: listed under {teams.team(group_team).abbrev} "
+                                f"but player team is {other}; team left empty")
+            words = str(entry.get("status") or "").strip()
+            player_id = f"espn:nba:player:{espn_id}"
+            players.append({"player_id": player_id, "league_id": "NBA",
+                            "name": str(athlete.get("displayName") or athlete.get("shortName") or espn_id),
+                            "position": (athlete.get("position") or {}).get("abbreviation"),
+                            "provider_ids": {"espn": espn_id}, "last_team_id": team_id, "last_seen_at": None})
+            info = entry.get("details") or {}
+            rows.append(_row({
+                "league_id": "NBA", "game_id": None, "player_id": player_id, "team_id": team_id,
+                "status": STATUS.get(words.lower(), "unknown"),
+                "detail": entry.get("shortComment"),
+                "source": SOURCE, "source_published_at": _timestamp(entry.get("date")),
+                "raw": {"espn_status": words, "espn_entry_id": entry.get("id"),
+                        "fantasy": (info.get("fantasyStatus") or {}).get("abbreviation"),
+                        "body_part": info.get("type"), "injury": info.get("detail"), "side": info.get("side"),
+                        "return_date": info.get("returnDate"), "team_conflict": conflict,
+                        "listed_under": group_team},
+            }, observed_at))
+        rows.append(_row({"league_id": "NBA", "game_id": None, "player_id": None, "team_id": group_team,
+                          "status": "team_snapshot", "detail": f"{len(entries)} players listed",
+                          "source": SOURCE, "source_published_at": _timestamp(body.get("timestamp")),
+                          "raw": {"listed": len(entries)}}, observed_at))
+    return players, rows, problems
+
+
+def _ensure_players(store, players):
+    """Injury feeds may name players we have never seen in a box score. Create them; never
+    move an existing player's team from a news feed (box scores own that)."""
+    for row in players:
+        if store.get("players", {"player_id": row["player_id"]}) is None:
+            store.upsert("players", row)
+
+
+def parse_lineup(body, game, observed_at):
+    """Pregame summary -> starter rows. [] when ESPN hasn't published starters yet."""
+    if game["status"] != "scheduled":
+        return [], []
+    expected = {"event_id": game["game_id"], "league": "NBA",
+                "home": {"id": "espn:nba:team:" + teams.code_for(game["home_id"], "espn_id")},
+                "away": {"id": "espn:nba:team:" + teams.code_for(game["away_id"], "espn_id")},
+                "season": None, "phase": game["phase"], "game_number": None, "scheduled_at": game["scheduled_at"]}
+    result = details.basketball_details(body, expected)
+    starters = [p for p in result["players"] if p["starter"] is True]
+    players, rows = [], []
+    for p in starters:
+        team_id = game["home_id"] if p["side"] == "home" else game["away_id"]
+        players.append({"player_id": p["player_id"], "league_id": "NBA", "name": p["name"],
+                        "position": p["position"], "provider_ids": {"espn": p["player_id"].rsplit(":", 1)[-1]},
+                        "last_team_id": team_id, "last_seen_at": None})
+        rows.append(_row({"league_id": "NBA", "game_id": game["game_id"], "player_id": p["player_id"],
+                          "team_id": team_id, "status": "starting", "detail": None, "source": LINEUP_SOURCE,
+                          "source_published_at": None, "raw": {"side": p["side"]}}, observed_at))
+    return players, rows
+
+
+def pull_injuries(store, run, fetch=providers.fetch_json, now=None):
+    observed_at = (now or datetime.now(timezone.utc)).isoformat()
+    response = fetch(INJURIES_URL)
+    if response["status"] != "ok":
+        run.error(f"injuries {response['status']} ({response['error_code']})")
+        return []
+    try:
+        players, rows, problems = parse_injuries(response["body"], observed_at)
+    except (ValueError, TypeError, AttributeError) as exc:
+        run.error(f"injuries rejected: {exc}")
+        return []
+    _ensure_players(store, players)
+    for i in range(0, len(rows), 400):
+        store.insert("availability", rows[i:i + 400])
+    listed = [r for r in rows if r["player_id"]]
+    run.count("injury_rows", len(listed))
+    run.count("teams_checked", len(rows) - len(listed))
+    for problem in problems:
+        run.error(problem)
+    return listed
+
+
+def pull_lineups(store, run, games, fetch=providers.fetch_json, now=None):
+    observed_at = (now or datetime.now(timezone.utc)).isoformat()
+    for game in [g for g in games if g["status"] == "scheduled"]:
+        response = fetch(details.detail_endpoint({"provider_event_id": game["game_id"].rsplit(":", 1)[-1],
+                                                  "league": "NBA"})[1])
+        if response["status"] != "ok":
+            run.error(f"{game['game_id']}: summary {response['status']} ({response['error_code']})")
+            continue
+        try:
+            players, rows = parse_lineup(response["body"], game, observed_at)
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            run.error(f"{game['game_id']}: lineup rejected ({exc})")
+            continue
+        if not rows:
+            run.count("lineups_not_published", 1)
+            continue
+        _ensure_players(store, players)
+        store.insert("availability", rows)
+        run.count("lineups", 1)
+        run.count("starter_rows", len(rows))

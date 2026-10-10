@@ -129,6 +129,33 @@ def backfill_command(ctx, args):
     return text
 
 
+@command("pull-availability", "Snapshot ESPN's injury list and any published starters for a day's games.",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+          (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"})])
+def pull_availability(ctx, args):
+    from datetime import date
+    from .eastern import today_eastern
+    from .sports.nba import availability, slate
+    day = args.date or today_eastern()
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise ValueError("--date must be YYYY-MM-DD") from None
+    listed = availability.pull_injuries(ctx.store, ctx.run)
+    games = slate.pull(ctx.store, ctx.run, day, standings=False)
+    availability.pull_lineups(ctx.store, ctx.run, games)
+    c = ctx.run.counts
+    by_status = {}
+    for row in listed:
+        by_status[row["status"]] = by_status.get(row["status"], 0) + 1
+    text = (f"NBA availability snapshot: {len(listed)} players listed across {c.get('teams_checked', 0)} teams "
+            f"({', '.join(f'{k} {v}' for k, v in sorted(by_status.items())) or 'none'}). Source: ESPN (unofficial).\n"
+            f"Starters {day}: published for {c.get('lineups', 0)} games, not yet for {c.get('lineups_not_published', 0)}.")
+    if ctx.run.errors:
+        text += "\nProblems:\n" + "\n".join("  - " + e for e in ctx.run.errors[:20])
+    return text
+
+
 # ---------------- runner ----------------
 
 def build_parser():
