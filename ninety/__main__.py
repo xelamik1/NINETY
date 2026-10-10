@@ -156,34 +156,44 @@ def pull_availability(ctx, args):
     return text
 
 
-@command("snapshot-prices", "Snapshot Kalshi NBA game, total and spread prices for a date (read-only).",
+@command("snapshot-prices", "Snapshot NBA prices for a date from Kalshi and Polymarket US (read-only).",
          [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
-          (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"})])
+          (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"}),
+          (("--venue",), {"default": "all", "choices": ["all", "kalshi", "polymarket_us"], "help": "which venue"})])
 def snapshot_prices(ctx, args):
     from datetime import date
     from .eastern import today_eastern
-    from .sports.nba import kalshi, slate, teams
+    from .sports.nba import kalshi, polymarket, slate, teams
     day = args.date or today_eastern()
     try:
         date.fromisoformat(day)
     except ValueError:
         raise ValueError("--date must be YYYY-MM-DD") from None
     games = slate.pull(ctx.store, ctx.run, day, standings=False)
-    rows = kalshi.pull(ctx.store, ctx.run, day, games)
+    rows = []
+    if args.venue in ("all", "kalshi"):
+        rows += kalshi.pull(ctx.store, ctx.run, day, games)
+    if args.venue in ("all", "polymarket_us"):
+        rows += polymarket.pull(ctx.store, ctx.run, games)
     c = ctx.run.counts
-    lines = [f"Kalshi NBA {day}: {len(rows)} markets stored (matched {c.get('prices_matched', 0)}, "
-             f"unmatched {c.get('prices_unmatched', 0)}, ambiguous {c.get('prices_ambiguous', 0)})."]
+    lines = [f"NBA prices {day}: Kalshi {sum(r['venue'] == 'kalshi' for r in rows)} markets "
+             f"(matched {c.get('prices_matched', 0)}, unmatched {c.get('prices_unmatched', 0)}, "
+             f"ambiguous {c.get('prices_ambiguous', 0)}); Polymarket US {c.get('polymarket_matched', 0)} matched, "
+             f"{c.get('polymarket_unmatched', 0)} unmatched, {c.get('polymarket_not_listed', 0)} games not listed.",
+             "  Win price bid/ask per team:        Kalshi        Polymarket US"]
+    fmt = lambda v: "--" if v is None else f"{v:.2f}"
     for g in sorted(games, key=lambda g: g["scheduled_at"]):
-        ml = {r["selection"]: r for r in rows if r["game_id"] == g["game_id"] and r["market_type"] == "moneyline"}
-        def quote(team_id):
-            r = ml.get(team_id)
-            if not r:
-                return "-"
-            fmt = lambda v: "--" if v is None else f"{v:.2f}"
-            return f"{fmt(r['yes_bid'])}/{fmt(r['yes_ask'])}"
-        n = sum(r["game_id"] == g["game_id"] for r in rows)
-        lines.append(f"  {teams.team(g['away_id']).abbrev} {quote(g['away_id'])} @ {teams.team(g['home_id']).abbrev} "
-                     f"{quote(g['home_id'])}   ({n} markets; win price bid/ask)")
+        def quote(team_id, venue):
+            for r in rows:
+                if (r["venue"], r["game_id"], r["market_type"]) == (venue, g["game_id"], "moneyline"):
+                    if r["selection"] == team_id:
+                        return f"{fmt(r['yes_bid'])}/{fmt(r['yes_ask'])}"
+                    if r["venue"] == "polymarket_us":   # one market per game: the other team is the NO side
+                        return f"{fmt(r['no_bid'])}/{fmt(r['no_ask'])}"
+            return "-"
+        for team_id, prefix in ((g["away_id"], "    "), (g["home_id"], "  @ ")):
+            lines.append(f"{prefix}{teams.team(team_id).abbrev:<28} {quote(team_id, 'kalshi'):<13} "
+                         f"{quote(team_id, 'polymarket_us')}")
     if ctx.run.errors:
         lines.append("Problems:")
         lines.extend("  - " + e for e in ctx.run.errors[:20])

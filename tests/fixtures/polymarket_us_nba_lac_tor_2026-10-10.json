@@ -1,0 +1,133 @@
+{
+ "market": {
+  "id": "1146268",
+  "question": "Who will win in the upcoming basketball event LA Clippers vs TOR Raptors scheduled for October 10, 2026 at 10:30 PM UTC?",
+  "slug": "aec-nba-lac-tor-2026-10-10",
+  "marketType": "moneyline",
+  "sportsMarketType": "basketball_team_full_game_winner",
+  "gameStartTime": "2026-10-10T22:30:00Z",
+  "updatedAt": "2026-10-10T05:10:31Z",
+  "active": true,
+  "closed": false,
+  "description": "This market will settle to the winner of the LA Clippers vs TOR Raptors professional basketball game originally scheduled for Oct 10, 2026 at 6:30PM ET. Overtime is included if played. If the game is delayed, postponed, suspended, or otherwise rescheduled and is not rescheduled to start within two calendar days of the originally scheduled date and time, the market will settle to the last fair market price. Outcome sourced from the relevant governing body.",
+  "marketSides": [
+   {
+    "long": true,
+    "description": "Clippers",
+    "price": "0.3900",
+    "team": {
+     "name": "Clippers",
+     "abbreviation": "lac",
+     "ordering": "away",
+     "league": "nba"
+    }
+   },
+   {
+    "long": false,
+    "description": "Raptors",
+    "price": "0.62",
+    "team": {
+     "name": "Raptors",
+     "abbreviation": "tor",
+     "ordering": "home",
+     "league": "nba"
+    }
+   }
+  ]
+ },
+ "book": {
+  "marketData": {
+   "marketSlug": "aec-nba-lac-tor-2026-10-10",
+   "state": "MARKET_STATE_OPEN",
+   "transactTime": "2026-10-10T05:18:32.049648188Z",
+   "bids": [
+    {
+     "px": {
+      "value": "0.3800",
+      "currency": "USD"
+     },
+     "qty": "865.2000"
+    },
+    {
+     "px": {
+      "value": "0.3700",
+      "currency": "USD"
+     },
+     "qty": "8035.0100"
+    },
+    {
+     "px": {
+      "value": "0.3600",
+      "currency": "USD"
+     },
+     "qty": "405.5500"
+    },
+    {
+     "px": {
+      "value": "0.3200",
+      "currency": "USD"
+     },
+     "qty": "27.0000"
+    },
+    {
+     "px": {
+      "value": "0.3100",
+      "currency": "USD"
+     },
+     "qty": "4504.0000"
+    },
+    {
+     "px": {
+      "value": "0.3000",
+      "currency": "USD"
+     },
+     "qty": "125.0000"
+    }
+   ],
+   "offers": [
+    {
+     "px": {
+      "value": "0.3900",
+      "currency": "USD"
+     },
+     "qty": "2359.5000"
+    },
+    {
+     "px": {
+      "value": "0.4000",
+      "currency": "USD"
+     },
+     "qty": "6055.0400"
+    },
+    {
+     "px": {
+      "value": "0.4100",
+      "currency": "USD"
+     },
+     "qty": "936.6400"
+    },
+    {
+     "px": {
+      "value": "0.4200",
+      "currency": "USD"
+     },
+     "qty": "889.6500"
+    },
+    {
+     "px": {
+      "value": "0.4300",
+      "currency": "USD"
+     },
+     "qty": "2051.0000"
+    },
+    {
+     "px": {
+      "value": "0.4400",
+      "currency": "USD"
+     },
+     "qty": "125.0000"
+    }
+   ]
+  }
+ }
+}
