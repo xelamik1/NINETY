@@ -22,6 +22,7 @@ class Table:
     primary_key: tuple
     rule: str               # append_only | limited_update | mutable
     mutable_columns: frozenset = frozenset()
+    defaults: tuple = ()    # ((column, value-or-"now()"), ...) from DEFAULT clauses
 
 
 def _strip_comments(sql):
@@ -71,7 +72,7 @@ def tables():
     for match in re.finditer(r"create table if not exists public\.(\w+) \(", sql):
         name = match.group(1)
         body = _table_body(sql, match.end() - 1)
-        columns, types, required, primary_key = [], {}, set(), ()
+        columns, types, required, primary_key, defaults = [], {}, set(), (), []
         for part in _split_top_level(body):
             words = part.split()
             if not words:
@@ -89,9 +90,21 @@ def tables():
                 primary_key = (column,)
             if "not null" in lowered and "default" not in lowered and "primary key" not in lowered:
                 required.add(column)
+            found = re.search(r"\bdefault\s+(now\(\)|'([^']*)'(?:::jsonb)?|true|false|-?\d+(?:\.\d+)?)", part)
+            if found:
+                raw = found.group(1)
+                if raw == "now()":
+                    value = "now()"
+                elif raw in ("true", "false"):
+                    value = raw == "true"
+                elif raw.startswith("'"):
+                    value = json.loads(found.group(2)) if kind == "jsonb" else found.group(2)
+                else:
+                    value = float(raw) if "." in raw or kind == "numeric" else int(raw)
+                defaults.append((column, value))
         rule = "append_only" if name in append_only else "limited_update" if name in limited else "mutable"
         result[name] = Table(name, tuple(columns), types, frozenset(required), primary_key, rule,
-                             limited.get(name, frozenset()))
+                             limited.get(name, frozenset()), tuple(defaults))
     return result
 
 

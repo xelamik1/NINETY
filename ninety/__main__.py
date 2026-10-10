@@ -1,48 +1,114 @@
-"""`python -m ninety <command>` — new command entry point (expanded in roadmap P0.4).
+"""`python -m ninety <command> [options]` — the NINETY command menu.
 
-Existing research commands remain under `python -m ninety.cli`.
+Every command except `help` runs inside a RunLog, so the brain's `runs` table shows
+what ran, when, and how it ended. New commands register with @command below.
+Existing research commands remain available under `python -m ninety.cli`.
 """
+import argparse
+from dataclasses import dataclass
 import sys
-import uuid
+from .runlog import RunLog
 from .settings import Settings
 from .store import StoreError, open_store
-from .store.base import utc_now
+
+COMMANDS = {}
 
 
-def store_check(settings):
-    """Write one `runs` row, update it, read it back. Proves the brain is reachable."""
-    store = open_store(settings)
-    try:
-        return _store_check(store)
-    finally:
-        store.close()
+@dataclass
+class Context:
+    settings: Settings
+    store: object
+    run: RunLog
 
 
-def _store_check(store):
-    run_id = "store-check:" + uuid.uuid4().hex
-    store.insert("runs", {"run_id": run_id, "command": "store-check", "started_at": utc_now()})
-    store.update("runs", {"run_id": run_id}, {"status": "ok", "finished_at": utc_now()})
-    row = store.get("runs", {"run_id": run_id})
-    if not row or row["status"] != "ok":
-        raise StoreError("store-check could not read back its own row")
-    leagues = store.select("leagues", limit=50)
-    return f"OK: {store.backend} store reachable; run {run_id} written; {len(leagues)} leagues present"
+def command(name, help_text, arguments=()):
+    """Register a command. `arguments` = list of (flags, kwargs) for argparse."""
+    def register(func):
+        COMMANDS[name] = {"func": func, "help": help_text, "arguments": arguments}
+        return func
+    return register
 
 
-COMMANDS = {"store-check": store_check}
+# ---------------- commands ----------------
+
+@command("store-check", "Write, update and read back one row to prove the brain is reachable.")
+def store_check(ctx, args):
+    row = ctx.store.get("runs", {"run_id": ctx.run.run_id})
+    if not row or row["status"] != "running":
+        raise StoreError("store-check could not read back its own run row")
+    leagues = ctx.store.select("leagues", limit=50)
+    ctx.run.count("leagues", len(leagues))
+    return f"OK: {ctx.store.backend} store reachable; {len(leagues)} leagues present; run {ctx.run.run_id}"
 
 
-def main(argv=None):
+@command("runs", "Show the most recent command runs.",
+         [(("--limit",), {"type": int, "default": 10, "help": "how many runs to show (1-100)"})])
+def recent_runs(ctx, args):
+    limit = max(1, min(100, args.limit))
+    rows = ctx.store.select("runs", order_by="started_at", descending=True, limit=limit + 1)
+    rows = [r for r in rows if r["run_id"] != ctx.run.run_id][:limit]
+    if not rows:
+        return "No runs yet."
+    lines = []
+    for r in rows:
+        counts = ", ".join(f"{k}={v}" for k, v in (r.get("counts") or {}).items()) or "-"
+        errors = len(r.get("errors") or [])
+        lines.append(f"{r['started_at'][:19]}  {r['command']:<14} {r['status']:<8} {counts}"
+                     + (f"  ({errors} errors)" if errors else ""))
+    return "\n".join(lines)
+
+
+# ---------------- runner ----------------
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="python -m ninety", description="NINETY command menu")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("help", help="List commands.")
+    for name, spec in sorted(COMMANDS.items()):
+        p = sub.add_parser(name, help=spec["help"], description=spec["help"])
+        for flags, kwargs in spec["arguments"]:
+            p.add_argument(*flags, **kwargs)
+    return parser
+
+
+def menu():
+    width = max(len(n) for n in COMMANDS)
+    return "NINETY commands:\n" + "\n".join(f"  {n:<{width}}  {s['help']}" for n, s in sorted(COMMANDS.items())) \
+        + "\n\nRun `python -m ninety <command> --help` for options."
+
+
+def main(argv=None, settings=None, store=None):
     argv = sys.argv[1:] if argv is None else argv
-    if not argv or argv[0] not in COMMANDS:
-        print("usage: python -m ninety <command>\ncommands: " + ", ".join(sorted(COMMANDS)))
-        return 2
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command in (None, "help"):
+        print(menu())
+        return 0 if args.command == "help" else 2
+    own_store = store is None
     try:
-        print(COMMANDS[argv[0]](Settings.load()))
-        return 0
+        settings = settings or Settings.load()
+        store = store or open_store(settings)
     except (StoreError, ValueError) as exc:
         print("FAILED: " + str(exc))
         return 1
+    secrets = list(settings.secrets.values())
+    run_args = {k: v for k, v in vars(args).items() if k != "command"}
+    try:
+        with RunLog(store, args.command, run_args, secrets=secrets) as run:
+            output = COMMANDS[args.command]["func"](Context(settings, store, run), args)
+        if output:
+            print(output)
+        return 0 if run.status != "failed" else 1
+    except (StoreError, ValueError) as exc:
+        message = str(exc)
+        for secret in secrets:
+            if isinstance(secret, str) and len(secret) >= 8:
+                message = message.replace(secret, "***")
+        print("FAILED: " + message[:300])
+        return 1
+    finally:
+        if own_store:
+            store.close()
 
 
 if __name__ == "__main__":

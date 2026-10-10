@@ -61,9 +61,16 @@ class LocalStore(Store):
                 out[column] = _utc(value)
             else:
                 out[column] = value
-        if "created_at" in spec.columns and out.get("created_at") is None:
-            out["created_at"] = utc_now()
         return out
+
+    def _with_defaults(self, table_name, row):
+        """Apply schema DEFAULTs like Postgres does for columns the caller left out."""
+        spec = tables()[table_name]
+        full = dict(row)
+        for column, value in spec.defaults:
+            if column not in full:
+                full[column] = utc_now() if value == "now()" else json.loads(json.dumps(value))
+        return full
 
     def _decode(self, table_name, record):
         spec = tables()[table_name]
@@ -102,7 +109,7 @@ class LocalStore(Store):
         return self._decode(table_name, record) if record else None
 
     def _insert(self, table_name, row):
-        data = self._encode(table_name, row)
+        data = self._encode(table_name, self._with_defaults(table_name, row))
         columns = ", ".join(f'"{c}"' for c in data)
         marks = ", ".join("?" for _ in data)
         try:
@@ -112,7 +119,8 @@ class LocalStore(Store):
 
     def _upsert(self, table_name, row):
         spec = tables()[table_name]
-        data = self._encode(table_name, row)
+        existing = self._get(table_name, {c: row[c] for c in spec.primary_key})
+        data = self._encode(table_name, row if existing else self._with_defaults(table_name, row))
         if "updated_at" in spec.columns:
             data["updated_at"] = utc_now()
         columns = ", ".join(f'"{c}"' for c in data)
@@ -125,7 +133,6 @@ class LocalStore(Store):
 
     def _update(self, table_name, key, changes):
         data = self._encode(table_name, changes)
-        data.pop("created_at", None)
         sets = ", ".join(f'"{c}" = ?' for c in data)
         sql, params = self._where(table_name, key)
         self.db.execute(f'UPDATE "{table_name}" SET {sets}{sql}', list(data.values()) + params)

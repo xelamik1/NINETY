@@ -194,11 +194,13 @@ class OpenStoreTest(unittest.TestCase):
         self.assertEqual(open_store(settings).backend, "supabase")
         self.assertNotIn(KEY, json.dumps(settings.public()))
 
-    def test_store_check_command_local(self):
-        from ninety.__main__ import store_check
-        with tempfile.TemporaryDirectory() as folder:
-            settings = Settings.load({"NINETY_LOCAL_DB": os.path.join(folder, "b.sqlite3")})
-            self.assertTrue(store_check(settings).startswith("OK: local store reachable"))
+    def test_local_mirror_applies_schema_defaults(self):
+        store = LocalStore()
+        store.insert("runs", {"run_id": "r", "command": "x", "started_at": "2026-10-10T00:00:00Z"})
+        row = store.get("runs", {"run_id": "r"})
+        self.assertEqual((row["status"], row["counts"], row["errors"], row["cost_usd"]), ("running", {}, [], 0.0))
+        self.assertIsNotNone(row["created_at"])
+        store.close()
 
 
 if __name__ == "__main__":
