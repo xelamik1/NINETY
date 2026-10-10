@@ -88,6 +88,27 @@ def pull_slate(ctx, args):
     return text
 
 
+@command("pull-boxscores", "Refresh a day's slate, then store player box scores for its finished games.",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league to pull"}),
+          (("--date",), {"required": True, "help": "YYYY-MM-DD (US Eastern game date)"})])
+def pull_boxscores(ctx, args):
+    from datetime import date
+    from .sports.nba import boxscore, slate
+    try:
+        date.fromisoformat(args.date)
+    except ValueError:
+        raise ValueError("--date must be YYYY-MM-DD") from None
+    games = slate.pull(ctx.store, ctx.run, args.date)
+    boxscore.pull(ctx.store, ctx.run, games)
+    c = ctx.run.counts
+    text = (f"NBA {args.date}: {c.get('boxscores', 0)} of {c.get('games_final', 0)} finished games stored; "
+            f"{c.get('logs_new', 0)} new player lines, {c.get('logs_unchanged', 0)} unchanged"
+            + (f"; {c['games_not_final']} games not final yet" if c.get("games_not_final") else ""))
+    if ctx.run.errors:
+        text += "\nProblems:\n" + "\n".join("  - " + e for e in ctx.run.errors)
+    return text
+
+
 # ---------------- runner ----------------
 
 def build_parser():
