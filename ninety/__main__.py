@@ -200,6 +200,27 @@ def snapshot_prices(ctx, args):
     return "\n".join(lines)
 
 
+@command("ratings-update", "Replay every stored NBA final through Elo and save the team ratings.",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+          (("--top",), {"type": int, "default": 30, "help": "how many teams to list (1-30)"})])
+def ratings_update(ctx, args):
+    from .models import ratings
+    from .sports.nba import teams
+    final, predictions = ratings.update(ctx.store, ctx.run)
+    if not predictions:
+        return "No finished games in the brain yet. Run pull-boxscores or backfill first."
+    last = predictions[-1]["scheduled_at"][:10]
+    seasons = sorted({p["season"] for p in predictions})
+    lines = [f"Elo after {len(predictions)} games ({', '.join(seasons)}; last game {last}). "
+             f"New rating rows: {ctx.run.counts.get('ratings_new', 0)}.",
+             "  rank  team  rating"]
+    ordered = sorted(final.items(), key=lambda kv: -kv[1])[:max(1, min(30, args.top))]
+    for rank, (team_id, value) in enumerate(ordered, 1):
+        lines.append(f"  {rank:>4}  {teams.team(team_id).abbrev:<4}  {value:7.1f}")
+    lines.append("Note: these are end-of-data ratings. The new season's carry-over is applied at each team's first game.")
+    return "\n".join(lines)
+
+
 # ---------------- runner ----------------
 
 def build_parser():
