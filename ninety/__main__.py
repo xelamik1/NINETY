@@ -221,6 +221,71 @@ def ratings_update(ctx, args):
     return "\n".join(lines)
 
 
+def _fmt_metrics(name, m):
+    if not m or not m.get("n"):
+        return f"  {name:<26} n=0"
+    return (f"  {name:<26} n={m['n']:<5} log loss {m['log_loss']:.4f} (±{m['log_loss_se']:.4f})  "
+            f"Brier {m['brier']:.4f}  accuracy {m['accuracy']:.1%}")
+
+
+@command("train", "Fit a model's settings on past games (time-ordered) and save it as a challenger.",
+         [(("--kind",), {"default": "elo", "choices": ["elo"], "help": "which model"}),
+          (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"})])
+def train_command(ctx, args):
+    from .models import trainer
+    version_id, r = trainer.run_training(ctx.store, ctx.run)
+    b = r["blocks"]
+    lines = [f"Trained {args.kind} on {r['games']} games ({r['first_game'][:10]} to {r['last_game'][:10]}); "
+             f"{r['grid_size']} settings tried.",
+             f"Blocks: warm-up {b['warmup']}, dev {b['dev']} ({len(b['dev_months'])} months), "
+             f"locked {b['locked']} (never used for choosing).",
+             f"Chosen settings: {r['params']}",
+             _fmt_metrics("dev (chosen on these)", r["dev"]),
+             _fmt_metrics("rolling origin (honest)", r["rolling_origin"]),
+             _fmt_metrics("LOCKED: this model", r["locked"]),
+             _fmt_metrics("LOCKED: default Elo", r["baselines"]["default_elo_locked"]),
+             _fmt_metrics(f"LOCKED: home {r['baselines']['home_rate']:.0%} always", r["baselines"]["home_rate_locked"]),
+             "Calibration on LOCKED (band: predicted -> happened, n):"]
+    for c in r["locked"].get("calibration", []):
+        lines.append(f"    {c['band']}: {c['mean_p']:.2f} -> {c['observed']:.2f}  (n={c['n']})")
+    if r.get("edge_of_grid"):
+        lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range; "
+                     "the best value may lie beyond it (widen GRID in ninety/models/trainer.py).")
+    lines.append(f"Saved as challenger {version_id}. To make it champion: "
+                 f"python -m ninety promote --version {version_id} --approved-by Alex --confirm")
+    return "\n".join(lines)
+
+
+@command("promote", "Make a challenger the champion model (needs Alex's explicit approval).",
+         [(("--version",), {"required": True, "help": "model version id"}),
+          (("--approved-by",), {"required": True, "help": "who approved (e.g. Alex)"}),
+          (("--confirm",), {"action": "store_true", "help": "required: confirms the approval is real"})])
+def promote_command(ctx, args):
+    from .models import trainer
+    if not args.confirm:
+        raise ValueError("promotion changes which model makes forecasts; re-run with --confirm once Alex approves")
+    retired = trainer.promote(ctx.store, args.version, args.approved_by)
+    ctx.run.count("retired", len(retired))
+    return f"OK: {args.version} is now champion (approved by {args.approved_by})." + (
+        f" Retired: {', '.join(retired)}." if retired else "")
+
+
+@command("models", "List model versions and their status.",
+         [(("--kind",), {"default": None, "help": "filter by kind, e.g. elo"})])
+def models_command(ctx, args):
+    where = {"kind": args.kind} if args.kind else {}
+    rows = ctx.store.select_all("model_versions", where, order_by="created_at")
+    if not rows:
+        return "No model versions yet."
+    out = []
+    for r in rows:
+        locked = (r.get("metrics") or {}).get("locked") or {}
+        score = f"locked log loss {locked['log_loss']:.4f} n={locked['n']}" if locked.get("n") else "not evaluated"
+        out.append(f"  {r['status']:<10} {r['version_id']:<40} {score}"
+                   + (f"  approved by {r['approved_by']}" if r.get("approved_by") else ""))
+    return "\n".join(out)
+
+
 # ---------------- runner ----------------
 
 def build_parser():

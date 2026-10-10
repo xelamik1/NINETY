@@ -1,0 +1,175 @@
+"""Choose Elo settings honestly, then record the result as a challenger model version.
+
+How the games are split (by time, never shuffled):
+- WARM-UP: the first 15% of the first season. Ratings need games to settle; never scored.
+- LOCKED: the last 20% of EACH season's games. Never used to choose settings. It is
+  scored once at the end, so its numbers are an honest preview of unseen games.
+- DEV: everything else, cut into calendar-month blocks.
+
+Choosing settings: every combination in GRID replays all games (each probability is
+made before its game, so a replay never peeks), and is scored on DEV games only.
+Rolling-origin check: each DEV month is also scored with the settings that were best
+on the months BEFORE it, which shows how well "choose, then predict" works forward
+in time, not just in hindsight.
+
+A trained model is only a challenger. It becomes champion only through `promote`,
+which needs Alex's explicit approval.
+"""
+from collections import OrderedDict
+from datetime import datetime, timezone
+import hashlib
+import itertools
+import json
+from . import metrics
+from .elo import EloParams, replay
+from .games import finished_games
+from .ratings import version_row
+
+WARMUP_SHARE = 0.15
+LOCKED_SHARE = 0.20
+GRID = {"k": (15.0, 20.0, 25.0, 30.0), "home_edge": (60.0, 80.0, 100.0),
+        "carry_over": (0.6, 0.75, 0.9), "b2b_penalty": (0.0, 25.0, 50.0)}
+MIN_GAMES = 200
+
+
+def split(games):
+    """game_id -> 'warmup' | 'locked' | 'dev:<YYYY-MM>'."""
+    labels, by_season = {}, OrderedDict()
+    for g in games:                       # games arrive in time order
+        by_season.setdefault(g["season"], []).append(g)
+    for index, (season, rows) in enumerate(by_season.items()):
+        n = len(rows)
+        locked_from = n - int(round(n * LOCKED_SHARE))
+        warmup_to = int(round(n * WARMUP_SHARE)) if index == 0 else 0
+        for i, g in enumerate(rows):
+            if i < warmup_to:
+                labels[g["game_id"]] = "warmup"
+            elif i >= locked_from:
+                labels[g["game_id"]] = "locked"
+            else:
+                labels[g["game_id"]] = "dev:" + g["scheduled_at"][:7]
+    return labels
+
+
+def _pairs(predictions, keep):
+    return [(p["p_home"], p["home_won"]) for p in predictions if keep(p)]
+
+
+def candidates():
+    keys = list(GRID)
+    for values in itertools.product(*(GRID[k] for k in keys)):
+        yield EloParams(**dict(zip(keys, values)))
+
+
+def data_hash(games):
+    rows = [(g["game_id"], g["scheduled_at"], g["home_id"], g["away_id"], g["home_score"], g["away_score"])
+            for g in games]
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+
+
+def train(games, grid=None):
+    """Pure: games -> report dict (no store access)."""
+    if len(games) < MIN_GAMES:
+        raise ValueError(f"need at least {MIN_GAMES} finished games to train, have {len(games)}")
+    labels = split(games)
+    months = sorted({v[4:] for v in labels.values() if v.startswith("dev:")})
+    full_grid = grid is None
+    grid = list(grid or candidates())
+    scored = []
+    for params in grid:
+        predictions, _, _ = replay(games, params)
+        per_month = {m: _pairs(predictions, lambda p, m=m: labels[p["game_id"]] == "dev:" + m) for m in months}
+        dev = [pair for m in months for pair in per_month[m]]
+        scored.append({"params": params, "predictions": predictions, "per_month": per_month,
+                       "dev_log_loss": metrics.log_loss(dev)})
+    best = min(scored, key=lambda s: (s["dev_log_loss"], json.dumps(s["params"].as_dict(), sort_keys=True)))
+
+    rolling = []
+    for i, month in enumerate(months[1:], 1):
+        earlier = months[:i]
+        def earlier_loss(s):
+            return metrics.log_loss([pair for m in earlier for pair in s["per_month"][m]])
+        chosen = min(scored, key=lambda s: (earlier_loss(s), json.dumps(s["params"].as_dict(), sort_keys=True)))
+        rolling.extend(chosen["per_month"][month])
+
+    default = next((s for s in scored if s["params"] == EloParams()), None)
+    default_predictions = default["predictions"] if default else replay(games, EloParams())[0]
+    dev_games = [p for p in best["predictions"] if labels[p["game_id"]].startswith("dev:")]
+    home_rate = sum(p["home_won"] for p in dev_games) / len(dev_games)
+    is_locked = lambda p: labels[p["game_id"]] == "locked"
+    locked_games = [p for p in best["predictions"] if is_locked(p)]
+    report = {
+        "params": best["params"].as_dict(),
+        "grid_size": len(grid),
+        "blocks": {"warmup": sum(v == "warmup" for v in labels.values()), "dev_months": months,
+                   "dev": len(dev_games), "locked": len(locked_games)},
+        "dev": metrics.summary(_pairs(best["predictions"], lambda p: labels[p["game_id"]].startswith("dev:"))),
+        "rolling_origin": metrics.summary(rolling),
+        "locked": metrics.summary(_pairs(best["predictions"], is_locked)),
+        "baselines": {
+            "default_elo_locked": metrics.summary(_pairs(default_predictions, is_locked)),
+            "home_rate_locked": metrics.summary([(home_rate, p["home_won"]) for p in locked_games]),
+            "home_rate": round(home_rate, 4),
+        },
+        "edge_of_grid": [k for k, values in GRID.items() if full_grid
+                         and best["params"].as_dict()[k] in (min(values), max(values))],
+        "data_hash": data_hash(games),
+        "trained_through": max(p["scheduled_at"] for p in dev_games),
+        "games": len(games),
+        "first_game": games[0]["scheduled_at"], "last_game": games[-1]["scheduled_at"],
+    }
+    return report
+
+
+def challenger_row(report, league_id="NBA"):
+    params = EloParams(**report["params"])
+    row = version_row(params, league_id, status="challenger",
+                      trained_through=report["trained_through"],
+                      training={"method": "grid search on dev months; locked = last 20% of each season",
+                                "grid": {k: list(v) for k, v in GRID.items()}, "grid_size": report["grid_size"],
+                                "blocks": report["blocks"], "data_hash": report["data_hash"],
+                                "games": report["games"], "first_game": report["first_game"],
+                                "last_game": report["last_game"],
+                                "trained_at": datetime.now(timezone.utc).isoformat()},
+                      metrics={k: report[k] for k in ("dev", "rolling_origin", "locked", "baselines")})
+    row["version_id"] = f"{params.version_id(league_id)}-d{report['data_hash'][:8]}"
+    return row
+
+
+def run_training(store, run, league_id="NBA"):
+    games = finished_games(store, league_id)
+    run.count("games", len(games))
+    report = train(games)
+    row = challenger_row(report, league_id)
+    existing = store.get("model_versions", {"version_id": row["version_id"]})
+    if existing is None:
+        store.insert("model_versions", row)
+        run.count("versions_new", 1)
+    else:
+        run.count("versions_existing", 1)     # same settings on the same data: already recorded
+    return row["version_id"], report
+
+
+def promote(store, version_id, approved_by, now=None):
+    """Make a challenger the champion for its kind; the previous champion is retired."""
+    row = store.get("model_versions", {"version_id": version_id})
+    if row is None:
+        raise ValueError(f"no model version {version_id}")
+    if row["status"] not in ("challenger", "retired"):
+        raise ValueError(f"{version_id} is {row['status']}; only a challenger (or retired) version can be promoted")
+    if not approved_by or not approved_by.strip():
+        raise ValueError("--approved-by is required")
+    stamp = (now or datetime.now(timezone.utc)).isoformat()
+    retired = []
+    for other in store.select_all("model_versions", {"league_id": row["league_id"], "kind": row["kind"],
+                                                     "status": "champion"}, order_by="version_id"):
+        store.update("model_versions", {"version_id": other["version_id"]}, {"status": "retired"})
+        retired.append(other["version_id"])
+    store.update("model_versions", {"version_id": version_id},
+                 {"status": "champion", "approved_by": approved_by.strip(), "approved_at": stamp})
+    return retired
+
+
+def champion(store, kind="elo", league_id="NBA"):
+    rows = store.select("model_versions", {"league_id": league_id, "kind": kind, "status": "champion"}, limit=2)
+    return rows[0] if rows else None
