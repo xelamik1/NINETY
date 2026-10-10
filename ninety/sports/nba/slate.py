@@ -95,7 +95,8 @@ def game_rows(body, day, observed_at):
             "clock": event["clock"] if scored else None,
             "venue": event["venue"], "neutral_site": neutral if isinstance(neutral, bool) else None,
             "game_number": None, "source": SCOREBOARD, "source_published_at": None,
-            "raw": {"espn_status": status_type.get("name"), "detail": status_type.get("shortDetail")},
+            "raw": {"espn_status": status_type.get("name"), "detail": status_type.get("shortDetail"),
+                    "time_valid": competition.get("timeValid")},
         }
         rows.append({"id": _row_id("game", content, observed_at), **content, "observed_at": observed_at})
     return rows, unmatched, normalized["rejected"], normalized["status"]
