@@ -30,7 +30,7 @@ class FakePostgrest:
         data = self.rows.setdefault(table, [])
         def match(row):
             for column, rule in query.items():
-                if column in ("limit", "order", "on_conflict"):
+                if column in ("limit", "order", "on_conflict", "offset"):
                     continue
                 if rule == "is.null":
                     if row.get(column) is not None:
@@ -41,9 +41,11 @@ class FakePostgrest:
         if method == "GET":
             found = [r for r in data if match(r)]
             if "order" in query:
-                column, direction = query["order"].split(".")
-                found.sort(key=lambda r: r.get(column) or "", reverse=direction == "desc")
-            return 200, json.dumps(found[:int(query.get("limit", 1000))]).encode()
+                for part in reversed(query["order"].split(",")):   # stable sorts, last key first
+                    column, direction = part.split(".")
+                    found.sort(key=lambda r: r.get(column) or "", reverse=direction == "desc")
+            start = int(query.get("offset", 0))
+            return 200, json.dumps(found[start:start + int(query.get("limit", 1000))]).encode()
         row = json.loads(body) if body else {}
         if method == "POST":
             keys = tables()[table].primary_key
@@ -140,7 +142,23 @@ class StoreContract:
             self.store.select("not_a_table")
 
 
-class LocalStoreTest(StoreContract, unittest.TestCase):
+class PagingContract:
+    def test_select_all_pages_without_gaps_or_overlap(self):
+        rows = [{**game(), "id": f"g{i:03d}", "game_id": f"espn:nba:game:{i}",
+                 "observed_at": "2026-10-09T12:00:00+00:00"} for i in range(23)]
+        self.store.insert("games", rows)
+        got = self.store.select_all("games", order_by="observed_at", page=5)
+        self.assertEqual(sorted(r["id"] for r in got), sorted(r["id"] for r in rows))
+        self.assertEqual(len(got), 23)
+
+    def test_offset_needs_order(self):
+        with self.assertRaises(StoreError):
+            self.store.select("games", offset=5)
+        with self.assertRaises(StoreError):
+            self.store.select_all("games", order_by="nope")
+
+
+class LocalStoreTest(StoreContract, PagingContract, unittest.TestCase):
     def make(self):
         return LocalStore()
 
@@ -153,7 +171,7 @@ class LocalStoreTest(StoreContract, unittest.TestCase):
             self.store.db.execute("UPDATE games SET status='final'")
 
 
-class SupabaseStoreTest(StoreContract, unittest.TestCase):
+class SupabaseStoreTest(StoreContract, PagingContract, unittest.TestCase):
     def make(self):
         self.fake = FakePostgrest()
         return SupabaseStore(URL, KEY, transport=self.fake)

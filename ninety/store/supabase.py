@@ -109,11 +109,14 @@ class SupabaseStore(Store):
     def _update(self, table_name, key, changes):
         self._call("PATCH", table_name, self._filters(table_name, key), body=changes, prefer="return=minimal")
 
-    def _select(self, table_name, where, order_by, descending, limit):
+    def _select(self, table_name, where, order_by, descending, limit, offset=0):
         query = self._filters(table_name, where)
-        if order_by:
-            query["order"] = f"{order_by}.{'desc' if descending else 'asc'}"
+        columns = [order_by] if isinstance(order_by, str) else list(order_by or [])
+        if columns:
+            query["order"] = ",".join(f"{c}.{'desc' if descending else 'asc'}" for c in columns)
         query["limit"] = str(limit)
+        if offset:
+            query["offset"] = str(offset)
         return self._call("GET", table_name, query) or []
 
 

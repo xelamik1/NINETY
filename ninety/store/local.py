@@ -137,8 +137,11 @@ class LocalStore(Store):
         sql, params = self._where(table_name, key)
         self.db.execute(f'UPDATE "{table_name}" SET {sets}{sql}', list(data.values()) + params)
 
-    def _select(self, table_name, where, order_by, descending, limit):
+    def _select(self, table_name, where, order_by, descending, limit, offset=0):
         sql, params = self._where(table_name, where)
-        order = f' ORDER BY "{order_by}" {"DESC" if descending else "ASC"}' if order_by else ""
-        records = self.db.execute(f'SELECT * FROM "{table_name}"{sql}{order} LIMIT {int(limit)}', params).fetchall()
+        columns = [order_by] if isinstance(order_by, str) else list(order_by or [])
+        direction = "DESC" if descending else "ASC"
+        order = (" ORDER BY " + ", ".join(f'"{c}" {direction}' for c in columns)) if columns else ""
+        records = self.db.execute(f'SELECT * FROM "{table_name}"{sql}{order} LIMIT {int(limit)} OFFSET {int(offset)}',
+                                  params).fetchall()
         return [self._decode(table_name, r) for r in records]

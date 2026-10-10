@@ -157,7 +157,7 @@ class Store:
         table(table_name)
         return self._get(table_name, key)
 
-    def select(self, table_name, where=None, order_by=None, descending=False, limit=100):
+    def select(self, table_name, where=None, order_by=None, descending=False, limit=100, offset=0):
         spec = table(table_name)
         where = where or {}
         for column in list(where) + ([order_by] if order_by else []):
@@ -165,7 +165,29 @@ class Store:
                 raise StoreError(f"unknown column {column} in {table_name}")
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise StoreError("limit must be 1-1000")
-        return self._select(table_name, where, order_by, descending, limit)
+        if type(offset) is not int or offset < 0:
+            raise StoreError("offset must be a non-negative integer")
+        if offset and not order_by:
+            raise StoreError("paging needs order_by, or pages could overlap")
+        return self._select(table_name, where, order_by, descending, limit, offset)
+
+    def select_all(self, table_name, where=None, order_by=None, page=1000, max_rows=200_000):
+        """Every matching row, page by page. The primary key breaks ties so pages never overlap."""
+        spec = table(table_name)
+        if order_by not in spec.columns:
+            raise StoreError("select_all needs a valid order_by column")
+        for column in (where or {}):
+            if column not in spec.columns:
+                raise StoreError(f"unknown column {column} in {table_name}")
+        order = [order_by] + [c for c in spec.primary_key if c != order_by]
+        rows = []
+        while True:
+            batch = self._select(table_name, where or {}, order, False, page, len(rows))
+            rows.extend(batch)
+            if len(batch) < page:
+                return rows
+            if len(rows) >= max_rows:
+                raise StoreError(f"{table_name}: more than {max_rows} rows; narrow the query")
 
     def latest(self, table_name, where=None, order_by="observed_at"):
         rows = self.select(table_name, where, order_by=order_by, descending=True, limit=1)
@@ -199,5 +221,5 @@ class Store:
     def _update(self, table_name, key, changes):
         raise NotImplementedError
 
-    def _select(self, table_name, where, order_by, descending, limit):
+    def _select(self, table_name, where, order_by, descending, limit, offset=0):
         raise NotImplementedError
