@@ -1,0 +1,811 @@
+{
+ "header": {
+  "id": "401810785",
+  "season": {
+   "year": 2026,
+   "current": false,
+   "type": 2
+  },
+  "league": {
+   "slug": "nba"
+  },
+  "competitions": [
+   {
+    "id": "401810785",
+    "date": "2026-03-09T01:00Z",
+    "neutralSite": false,
+    "status": {
+     "type": {
+      "id": "3",
+      "name": "STATUS_FINAL",
+      "state": "post",
+      "completed": true,
+      "description": "Final",
+      "detail": "Final",
+      "shortDetail": "Final"
+     }
+    },
+    "competitors": [
+     {
+      "homeAway": "home",
+      "score": "126",
+      "team": {
+       "id": "23",
+       "abbreviation": "SAC",
+       "displayName": "Sacramento Kings"
+      }
+     },
+     {
+      "homeAway": "away",
+      "score": "110",
+      "team": {
+       "id": "4",
+       "abbreviation": "CHI",
+       "displayName": "Chicago Bulls"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "boxscore": {
+  "players": [
+   {
+    "team": {
+     "id": "4",
+     "abbreviation": "CHI"
+    },
+    "statistics": [
+     {
+      "keys": [
+       "minutes",
+       "points",
+       "fieldGoalsMade-fieldGoalsAttempted",
+       "threePointFieldGoalsMade-threePointFieldGoalsAttempted",
+       "freeThrowsMade-freeThrowsAttempted",
+       "rebounds",
+       "assists",
+       "turnovers",
+       "steals",
+       "blocks",
+       "offensiveRebounds",
+       "defensiveRebounds",
+       "fouls",
+       "plusMinus"
+      ],
+      "athletes": [
+       {
+        "athlete": {
+         "id": "4017844",
+         "displayName": "Guerschon Yabusele",
+         "shortName": "G. Yabusele",
+         "position": {
+          "abbreviation": "F"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "22",
+         "4",
+         "1-6",
+         "1-3",
+         "1-2",
+         "5",
+         "3",
+         "1",
+         "0",
+         "0",
+         "3",
+         "2",
+         "1",
+         "0"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4432822",
+         "displayName": "Isaac Okoro",
+         "shortName": "I. Okoro",
+         "position": {
+          "abbreviation": "F"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "24",
+         "9",
+         "2-5",
+         "2-5",
+         "3-4",
+         "1",
+         "1",
+         "0",
+         "0",
+         "0",
+         "0",
+         "1",
+         "6",
+         "-9"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4711294",
+         "displayName": "Matas Buzelis",
+         "shortName": "M. Buzelis",
+         "position": {
+          "abbreviation": "F"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "30",
+         "20",
+         "5-12",
+         "2-6",
+         "8-9",
+         "8",
+         "4",
+         "3",
+         "0",
+         "3",
+         "1",
+         "7",
+         "3",
+         "-4"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4395626",
+         "displayName": "Tre Jones",
+         "shortName": "T. Jones",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "32",
+         "12",
+         "5-10",
+         "0-3",
+         "2-3",
+         "1",
+         "5",
+         "0",
+         "1",
+         "0",
+         "0",
+         "1",
+         "0",
+         "-16"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4871145",
+         "displayName": "Josh Giddey",
+         "shortName": "J. Giddey",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "34",
+         "15",
+         "6-13",
+         "2-6",
+         "1-1",
+         "12",
+         "10",
+         "3",
+         "1",
+         "0",
+         "1",
+         "11",
+         "0",
+         "0"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4397189",
+         "displayName": "Jalen Smith",
+         "shortName": "J. Smith",
+         "position": {
+          "abbreviation": "F"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "20",
+         "4",
+         "1-6",
+         "1-5",
+         "1-4",
+         "3",
+         "0",
+         "0",
+         "0",
+         "1",
+         "0",
+         "3",
+         "3",
+         "-6"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4431687",
+         "displayName": "Patrick Williams",
+         "shortName": "P. Williams",
+         "position": {
+          "abbreviation": "F"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "17",
+         "5",
+         "2-6",
+         "1-4",
+         "0-0",
+         "1",
+         "0",
+         "3",
+         "0",
+         "1",
+         "0",
+         "1",
+         "3",
+         "-18"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "5044385",
+         "displayName": "Leonard Miller",
+         "shortName": "L. Miller",
+         "position": {
+          "abbreviation": "F"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "1",
+         "0",
+         "0-1",
+         "0-1",
+         "0-0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "-2"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4278076",
+         "displayName": "Nick Richards",
+         "shortName": "N. Richards",
+         "position": {
+          "abbreviation": "C"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "21",
+         "10",
+         "3-8",
+         "0-1",
+         "4-7",
+         "11",
+         "1",
+         "3",
+         "0",
+         "1",
+         "3",
+         "8",
+         "0",
+         "+5"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4277811",
+         "displayName": "Collin Sexton",
+         "shortName": "C. Sexton",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "22",
+         "28",
+         "9-12",
+         "7-9",
+         "3-4",
+         "2",
+         "3",
+         "0",
+         "0",
+         "0",
+         "0",
+         "2",
+         "0",
+         "-9"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4684275",
+         "displayName": "Rob Dillingham",
+         "shortName": "R. Dillingham",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "15",
+         "3",
+         "1-5",
+         "1-2",
+         "0-0",
+         "5",
+         "0",
+         "1",
+         "0",
+         "0",
+         "1",
+         "4",
+         "2",
+         "-17"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "5159895",
+         "displayName": "Yuki Kawamura",
+         "shortName": "Y. Kawamura",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "1",
+         "0",
+         "0-0",
+         "0-0",
+         "0-0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "1",
+         "-2"
+        ]
+       },
+       {
+        "athlete": {
+         "shortName": "Olbrich"
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "--",
+         "0",
+         "0-0",
+         "0-0",
+         "0-0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0",
+         "0"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "team": {
+     "id": "23",
+     "abbreviation": "SAC"
+    },
+    "statistics": [
+     {
+      "keys": [
+       "minutes",
+       "points",
+       "fieldGoalsMade-fieldGoalsAttempted",
+       "threePointFieldGoalsMade-threePointFieldGoalsAttempted",
+       "freeThrowsMade-freeThrowsAttempted",
+       "rebounds",
+       "assists",
+       "turnovers",
+       "steals",
+       "blocks",
+       "offensiveRebounds",
+       "defensiveRebounds",
+       "fouls",
+       "plusMinus"
+      ],
+      "athletes": [
+       {
+        "athlete": {
+         "id": "4431679",
+         "displayName": "Precious Achiuwa",
+         "shortName": "P. Achiuwa",
+         "position": {
+          "abbreviation": "F"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "39",
+         "13",
+         "6-12",
+         "1-1",
+         "0-0",
+         "9",
+         "3",
+         "0",
+         "0",
+         "0",
+         "1",
+         "8",
+         "3",
+         "+17"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4898371",
+         "displayName": "Maxime Raynaud",
+         "shortName": "M. Raynaud",
+         "position": {
+          "abbreviation": "C"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "38",
+         "26",
+         "10-20",
+         "0-1",
+         "6-6",
+         "11",
+         "2",
+         "1",
+         "1",
+         "3",
+         "3",
+         "8",
+         "3",
+         "+15"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "3468",
+         "displayName": "Russell Westbrook",
+         "shortName": "R. Westbrook",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "35",
+         "23",
+         "7-17",
+         "3-5",
+         "6-6",
+         "11",
+         "12",
+         "0",
+         "1",
+         "0",
+         "2",
+         "9",
+         "2",
+         "+10"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4279318",
+         "displayName": "Daeqwon Plowden",
+         "shortName": "D. Plowden",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "35",
+         "16",
+         "6-13",
+         "2-7",
+         "2-3",
+         "3",
+         "2",
+         "1",
+         "0",
+         "0",
+         "2",
+         "1",
+         "4",
+         "+4"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4702384",
+         "displayName": "Nique Clifford",
+         "shortName": "N. Clifford",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": true,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "31",
+         "8",
+         "3-7",
+         "2-4",
+         "0-0",
+         "6",
+         "3",
+         "1",
+         "2",
+         "1",
+         "1",
+         "5",
+         "1",
+         "+9"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "3914285",
+         "displayName": "Drew Eubanks",
+         "shortName": "D. Eubanks",
+         "position": {
+          "abbreviation": "F"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "10",
+         "5",
+         "2-4",
+         "0-0",
+         "1-2",
+         "4",
+         "0",
+         "0",
+         "0",
+         "1",
+         "1",
+         "3",
+         "2",
+         "+1"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4066262",
+         "displayName": "Malik Monk",
+         "shortName": "M. Monk",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": true,
+        "stats": [
+         "31",
+         "30",
+         "11-24",
+         "3-10",
+         "5-5",
+         "4",
+         "5",
+         "0",
+         "0",
+         "1",
+         "1",
+         "3",
+         "2",
+         "+16"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4433188",
+         "displayName": "Devin Carter",
+         "shortName": "D. Carter",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "6",
+         "3",
+         "1-4",
+         "0-0",
+         "1-1",
+         "4",
+         "3",
+         "0",
+         "1",
+         "0",
+         "1",
+         "3",
+         "1",
+         "+3"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4683024",
+         "displayName": "Killian Hayes",
+         "shortName": "K. Hayes",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": false,
+        "didNotPlay": false,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": [
+         "16",
+         "2",
+         "1-4",
+         "0-1",
+         "0-0",
+         "3",
+         "3",
+         "0",
+         "0",
+         "0",
+         "1",
+         "2",
+         "3",
+         "+5"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "2528588",
+         "displayName": "Doug McDermott",
+         "shortName": "D. McDermott",
+         "position": {
+          "abbreviation": "F"
+         }
+        },
+        "starter": false,
+        "didNotPlay": true,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": []
+       },
+       {
+        "athlete": {
+         "id": "4432117",
+         "displayName": "Isaiah Stevens",
+         "shortName": "I. Stevens",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": false,
+        "didNotPlay": true,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": []
+       },
+       {
+        "athlete": {
+         "id": "4433246",
+         "displayName": "Patrick Baldwin Jr.",
+         "shortName": "P. Baldwin Jr.",
+         "position": {
+          "abbreviation": "G"
+         }
+        },
+        "starter": false,
+        "didNotPlay": true,
+        "reason": "COACH'S DECISION",
+        "active": false,
+        "stats": []
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
