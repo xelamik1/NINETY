@@ -16,8 +16,9 @@ REGULAR = ["2024-10-22", "2024-10-23", "2024-10-24", "2025-04-13"]
 class FakeEspn:
     """Each day has 2 games. `status` / `fail_box` let a test make a day unfinished or broken."""
 
-    def __init__(self, status=None, fail_box=(), fail_calendar=False):
+    def __init__(self, status=None, fail_box=(), fail_calendar=False, all_star=()):
         self.status, self.fail_box, self.fail_calendar = status or {}, set(fail_box), fail_calendar
+        self.all_star = set(all_star)
         self.calls = []
 
     def fetch(self, url):
@@ -29,6 +30,9 @@ class FakeEspn:
     def slate_pull(self, store, run, day, fetch, now=None, standings=True, load_teams=True):
         assert standings is False and load_teams is False
         fetch("scoreboard " + day)
+        if day in self.all_star:
+            run.count("games_unmatched", 1)      # e.g. Team Kenny @ Team Chuck
+            return []
         return [{"game_id": f"g-{day}-{i}", "status": self.status.get(day, "final")} for i in range(2)]
 
     def box_pull(self, store, run, games, fetch, now=None, cache=None):
@@ -95,6 +99,11 @@ class BackfillTest(unittest.TestCase):
         _, result = self.run_season(FakeEspn(status={"2024-10-22": "postponed"}))
         self.assertTrue(result["complete"])
         self.assertEqual(self.progress()["done"]["2024-10-22"]["boxscores"], 0)
+
+    def test_all_star_day_is_done_not_retried_forever(self):
+        _, result = self.run_season(FakeEspn(all_star={"2024-10-23"}))
+        self.assertTrue(result["complete"])
+        self.assertEqual(self.progress()["done"]["2024-10-23"], {"games": 0, "boxscores": 0})
 
     def test_calendar_failure_reported(self):
         run, result = self.run_season(FakeEspn(fail_calendar=True))

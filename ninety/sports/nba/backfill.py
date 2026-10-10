@@ -99,11 +99,15 @@ def run_season(store, run, season, root="runtime", max_requests=300, delay=1.0,
             continue
         if budget.left < DAY_RESERVE:
             break
-        # A failed scoreboard returns no games; every calendar day has games, so it is retried.
+        # A failed scoreboard returns no games and is retried. A day whose only games involve
+        # non-NBA teams (All-Star Game) also returns no games, but its scoreboard WAS read:
+        # the unmatched counter moves, so that day is done rather than retried forever.
+        unmatched_before = run.counts.get("games_unmatched", 0)
         games = slate.pull(store, run, day, fetch=budget, now=now, standings=False, load_teams=False)
+        only_non_nba = not games and run.counts.get("games_unmatched", 0) > unmatched_before
         outcome = boxscore.pull(store, run, games, fetch=budget, now=now, cache=cache)
         finished = all(g["status"] == "final" or g["status"] in VOID for g in games)
-        if games and finished and outcome["failed"] == 0:
+        if (games or only_non_nba) and finished and outcome["failed"] == 0:
             progress["done"][day] = {"games": len(games), "boxscores": outcome["stored"]}
             save_progress(path, progress)
             run.count("days_done", 1)
