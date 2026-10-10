@@ -1,0 +1,200 @@
+"""One interface for the brain, whichever database sits behind it.
+
+Every command in NINETY talks to the store through these methods only. The same
+write rules are checked here before any backend sees the data, and the Postgres
+triggers check them again on the server.
+
+Write rules (from schema.sql):
+- append_only tables (evidence, forecasts, reviews, ...): insert only. Re-inserting the
+  exact same row is a harmless no-op; a different row under the same key is an error.
+- limited_update tables (model_versions, prompt_versions, lessons, experiments, runs):
+  insert, then only the listed status-like columns may change.
+- mutable tables (leagues, teams, players): reference data, upsert allowed.
+"""
+from datetime import datetime, timezone
+import json
+import math
+from .schema import table
+
+MAX_ROWS_PER_CALL = 500
+
+
+class StoreError(ValueError):
+    """A write or read broke the brain's rules. The message never contains secrets."""
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _check_value(column, kind, value):
+    if value is None:
+        return
+    if kind == "jsonb":
+        try:
+            json.dumps(value, allow_nan=False)
+        except (TypeError, ValueError):
+            raise StoreError(f"column {column} must be JSON-serialisable and finite") from None
+    elif kind in ("integer",):
+        if type(value) is not int:
+            raise StoreError(f"column {column} must be an integer")
+    elif kind == "numeric":
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise StoreError(f"column {column} must be a finite number")
+    elif kind == "boolean":
+        if type(value) is not bool:
+            raise StoreError(f"column {column} must be true/false")
+    elif kind in ("text", "timestamptz"):
+        if not isinstance(value, str):
+            raise StoreError(f"column {column} must be text")
+        if kind == "timestamptz":
+            try:
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                raise StoreError(f"column {column} must be an ISO timestamp") from None
+            if parsed.tzinfo is None:
+                raise StoreError(f"column {column} needs a timezone")
+
+
+def _instant(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def validate_row(table_name, row):
+    """Shared checks so both backends reject the same bad rows."""
+    spec = table(table_name)
+    if not isinstance(row, dict) or not row:
+        raise StoreError("row must be a non-empty object")
+    unknown = set(row) - set(spec.columns)
+    if unknown:
+        raise StoreError(f"unknown columns for {table_name}: {sorted(unknown)}")
+    missing = [c for c in spec.required if row.get(c) is None]
+    if missing:
+        raise StoreError(f"missing required columns for {table_name}: {sorted(missing)}")
+    for column in spec.primary_key:
+        if row.get(column) in (None, ""):
+            raise StoreError(f"primary key column {column} is required")
+    for column, value in row.items():
+        _check_value(column, spec.types[column], value)
+    if table_name == "forecasts":
+        for column in ("probability", "push_probability"):
+            value = row.get(column)
+            if value is not None and not 0 <= value <= 1:
+                raise StoreError(f"{column} must be between 0 and 1")
+        if _instant(row["made_at"]) >= _instant(row["scheduled_at"]):
+            raise StoreError("a BEFORE-slot forecast must be made before the game starts")
+    return spec
+
+
+class Store:
+    """Backends implement the five _primitive methods; callers use the public ones."""
+
+    backend = "abstract"
+
+    # ---- public API ----
+    def insert(self, table_name, rows):
+        """Insert one row or a list. Returns the number of rows newly written."""
+        rows = [rows] if isinstance(rows, dict) else list(rows)
+        if not rows:
+            return 0
+        if len(rows) > MAX_ROWS_PER_CALL:
+            raise StoreError(f"at most {MAX_ROWS_PER_CALL} rows per call")
+        spec = None
+        for row in rows:
+            spec = validate_row(table_name, row)
+        written = 0
+        for row in rows:
+            key = {c: row[c] for c in spec.primary_key}
+            existing = self._get(table_name, key)
+            if existing is not None:
+                if spec.rule == "mutable":
+                    raise StoreError(f"{table_name} row exists; use upsert for reference data")
+                if not self._same(spec, existing, row):
+                    raise StoreError(f"{table_name} is {spec.rule.replace('_', '-')}: a different row "
+                                     f"already uses key {key}")
+                continue
+            self._insert(table_name, row)
+            written += 1
+        return written
+
+    def upsert(self, table_name, rows):
+        """Reference data only (leagues, teams, players)."""
+        rows = [rows] if isinstance(rows, dict) else list(rows)
+        if len(rows) > MAX_ROWS_PER_CALL:
+            raise StoreError(f"at most {MAX_ROWS_PER_CALL} rows per call")
+        for row in rows:
+            spec = validate_row(table_name, row)
+            if spec.rule != "mutable":
+                raise StoreError(f"{table_name} cannot be upserted ({spec.rule})")
+        for row in rows:
+            self._upsert(table_name, row)
+        return len(rows)
+
+    def update(self, table_name, key, changes):
+        """Change status-like columns on limited_update tables."""
+        spec = table(table_name)
+        if spec.rule == "append_only":
+            raise StoreError(f"{table_name} is append-only")
+        if set(key) != set(spec.primary_key):
+            raise StoreError("update needs the full primary key")
+        if not changes:
+            raise StoreError("nothing to update")
+        if spec.rule == "limited_update" and not set(changes) <= spec.mutable_columns:
+            blocked = sorted(set(changes) - spec.mutable_columns)
+            raise StoreError(f"{table_name}: columns {blocked} are immutable")
+        for column, value in changes.items():
+            if column not in spec.types:
+                raise StoreError(f"unknown column {column}")
+            _check_value(column, spec.types[column], value)
+        if self._get(table_name, key) is None:
+            raise StoreError(f"{table_name}: no row with key {key}")
+        self._update(table_name, key, changes)
+
+    def get(self, table_name, key):
+        table(table_name)
+        return self._get(table_name, key)
+
+    def select(self, table_name, where=None, order_by=None, descending=False, limit=100):
+        spec = table(table_name)
+        where = where or {}
+        for column in list(where) + ([order_by] if order_by else []):
+            if column not in spec.columns:
+                raise StoreError(f"unknown column {column} in {table_name}")
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise StoreError("limit must be 1-1000")
+        return self._select(table_name, where, order_by, descending, limit)
+
+    def latest(self, table_name, where=None, order_by="observed_at"):
+        rows = self.select(table_name, where, order_by=order_by, descending=True, limit=1)
+        return rows[0] if rows else None
+
+    # ---- helpers ----
+    @staticmethod
+    def _same(spec, existing, row):
+        for column, value in row.items():
+            stored = existing.get(column)
+            if spec.types[column] == "timestamptz" and value is not None and stored is not None:
+                if _instant(value) != _instant(stored):
+                    return False
+            elif spec.types[column] == "numeric" and value is not None and stored is not None:
+                if float(value) != float(stored):
+                    return False
+            elif stored != value:
+                return False
+        return True
+
+    # ---- backend primitives ----
+    def _get(self, table_name, key):
+        raise NotImplementedError
+
+    def _insert(self, table_name, row):
+        raise NotImplementedError
+
+    def _upsert(self, table_name, row):
+        raise NotImplementedError
+
+    def _update(self, table_name, key, changes):
+        raise NotImplementedError
+
+    def _select(self, table_name, where, order_by, descending, limit):
+        raise NotImplementedError

@@ -1,0 +1,133 @@
+"""SQLite mirror of the Supabase brain, for tests and offline work.
+
+Tables and write rules are generated from schema.sql, so this mirror and the real
+database stay in step. JSON columns are stored as text; timestamps are stored as
+UTC ISO strings so they sort correctly.
+"""
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+from .base import Store, StoreError, utc_now
+from .schema import tables
+
+
+def _utc(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat()
+
+
+class LocalStore(Store):
+    backend = "local"
+
+    def __init__(self, path=":memory:"):
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path, timeout=15, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        if path != ":memory:":
+            self.db.execute("PRAGMA journal_mode=WAL")
+        for spec in tables().values():
+            columns = ", ".join(f'"{c}"' for c in spec.columns)
+            pk = ", ".join(f'"{c}"' for c in spec.primary_key)
+            self.db.execute(f'CREATE TABLE IF NOT EXISTS "{spec.name}" ({columns}, PRIMARY KEY ({pk}))')
+            if spec.rule == "append_only":
+                for op in ("UPDATE", "DELETE"):
+                    self.db.execute(f'CREATE TRIGGER IF NOT EXISTS "{spec.name}_no_{op.lower()}" BEFORE {op} '
+                                    f'ON "{spec.name}" BEGIN SELECT RAISE(ABORT, \'append-only\'); END')
+            elif spec.rule == "limited_update":
+                self.db.execute(f'CREATE TRIGGER IF NOT EXISTS "{spec.name}_no_delete" BEFORE DELETE '
+                                f'ON "{spec.name}" BEGIN SELECT RAISE(ABORT, \'no delete\'); END')
+
+    def close(self):
+        self.db.close()
+
+    # ---- encoding ----
+    def _encode(self, table_name, row):
+        spec = tables()[table_name]
+        out = {}
+        for column, value in row.items():
+            kind = spec.types[column]
+            if value is None:
+                out[column] = None
+            elif kind == "jsonb":
+                out[column] = json.dumps(value, sort_keys=True, allow_nan=False)
+            elif kind == "boolean":
+                out[column] = 1 if value else 0
+            elif kind == "timestamptz":
+                out[column] = _utc(value)
+            else:
+                out[column] = value
+        if "created_at" in spec.columns and out.get("created_at") is None:
+            out["created_at"] = utc_now()
+        return out
+
+    def _decode(self, table_name, record):
+        spec = tables()[table_name]
+        row = {}
+        for column in spec.columns:
+            value = record[column]
+            kind = spec.types[column]
+            if value is None:
+                row[column] = None
+            elif kind == "jsonb":
+                row[column] = json.loads(value)
+            elif kind == "boolean":
+                row[column] = bool(value)
+            else:
+                row[column] = value
+        return row
+
+    def _where(self, table_name, where):
+        spec = tables()[table_name]
+        clauses, params = [], []
+        for column, value in where.items():
+            if value is None:
+                clauses.append(f'"{column}" IS NULL')
+                continue
+            kind = spec.types[column]
+            clauses.append(f'"{column}" = ?')
+            params.append(_utc(value) if kind == "timestamptz" else
+                          json.dumps(value, sort_keys=True) if kind == "jsonb" else
+                          (1 if value else 0) if kind == "boolean" else value)
+        return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
+
+    # ---- primitives ----
+    def _get(self, table_name, key):
+        sql, params = self._where(table_name, key)
+        record = self.db.execute(f'SELECT * FROM "{table_name}"{sql}', params).fetchone()
+        return self._decode(table_name, record) if record else None
+
+    def _insert(self, table_name, row):
+        data = self._encode(table_name, row)
+        columns = ", ".join(f'"{c}"' for c in data)
+        marks = ", ".join("?" for _ in data)
+        try:
+            self.db.execute(f'INSERT INTO "{table_name}" ({columns}) VALUES ({marks})', list(data.values()))
+        except sqlite3.IntegrityError as exc:
+            raise StoreError(f"{table_name}: insert rejected ({exc})") from None
+
+    def _upsert(self, table_name, row):
+        spec = tables()[table_name]
+        data = self._encode(table_name, row)
+        if "updated_at" in spec.columns:
+            data["updated_at"] = utc_now()
+        columns = ", ".join(f'"{c}"' for c in data)
+        marks = ", ".join("?" for _ in data)
+        updates = ", ".join(f'"{c}" = excluded."{c}"' for c in data
+                            if c not in spec.primary_key and c != "created_at")
+        pk = ", ".join(f'"{c}"' for c in spec.primary_key)
+        self.db.execute(f'INSERT INTO "{table_name}" ({columns}) VALUES ({marks}) '
+                        f'ON CONFLICT ({pk}) DO UPDATE SET {updates}', list(data.values()))
+
+    def _update(self, table_name, key, changes):
+        data = self._encode(table_name, changes)
+        data.pop("created_at", None)
+        sets = ", ".join(f'"{c}" = ?' for c in data)
+        sql, params = self._where(table_name, key)
+        self.db.execute(f'UPDATE "{table_name}" SET {sets}{sql}', list(data.values()) + params)
+
+    def _select(self, table_name, where, order_by, descending, limit):
+        sql, params = self._where(table_name, where)
+        order = f' ORDER BY "{order_by}" {"DESC" if descending else "ASC"}' if order_by else ""
+        records = self.db.execute(f'SELECT * FROM "{table_name}"{sql}{order} LIMIT {int(limit)}', params).fetchall()
+        return [self._decode(table_name, r) for r in records]
