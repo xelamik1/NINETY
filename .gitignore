@@ -37,3 +37,5 @@ bin/
 .aws/
 .idea/
 .vscode/
+/.local-notes/
+**/ROADMAP*

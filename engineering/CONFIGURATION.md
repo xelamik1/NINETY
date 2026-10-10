@@ -48,3 +48,15 @@ The monthly cost setting in `.env.example` is reserved configuration, **not an i
 Use the hosting platform's secret store or a restricted server secret file, with separate credentials for development and production. Cloudflare Worker secrets apply to code running in Workers; they do not automatically become environment variables on a separate Rust/Python origin server. Never commit `.dev.vars`, `.env`, private keys, raw databases, or backups. Pattern scanning supplements review but cannot guarantee the absence of secrets.
 
 Reference: [Cloudflare secrets](https://developers.cloudflare.com/workers/configuration/secrets/).
+
+## Brain store (roadmap P0.3)
+
+| Setting | Where | Meaning |
+|---|---|---|
+| `NINETY_STORE` | env | `local` (default, SQLite mirror for tests/offline) or `supabase` |
+| `NINETY_LOCAL_DB` | env | path of the local mirror, default `runtime/brain.sqlite3` |
+| `SUPABASE_URL` | secret file or env | `https://<project-ref>.supabase.co` |
+| `SUPABASE_SECRET_KEY` | secret file or env | server-only secret key (`sb_secret_...` or legacy service_role). Never in Git, the browser, or logs |
+| `NINETY_AI_MONTHLY_CAP_USD` | env | hard monthly AI spend cap; `0` blocks paid calls (enforced from P6.1) |
+
+Check the connection with `python -m ninety store-check`. It writes one row to `runs`, updates it, and reads it back.
