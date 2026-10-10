@@ -7,6 +7,7 @@ two backends cannot drift apart silently.
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+import json
 import re
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
@@ -99,3 +100,13 @@ def table(name):
     if name not in known:
         raise ValueError("unknown table: " + str(name))
     return known[name]
+
+
+def seed_leagues():
+    """League rows seeded by schema.sql, so the local mirror matches Supabase."""
+    sql = SCHEMA_PATH.read_text(encoding="utf-8")
+    block = sql[sql.index("insert into public.leagues"):]
+    rows = []
+    for league_id, sport, name, rules in re.findall(r"\('(\w+)', '(\w+)', '((?:[^']|'')*)', '(\{[^']*\})'\)", block):
+        rows.append({"league_id": league_id, "sport": sport, "name": name.replace("''", "'"), "rules": json.loads(rules)})
+    return rows

@@ -92,6 +92,9 @@ class Store:
     backend = "abstract"
 
     # ---- public API ----
+    def close(self):
+        """Release resources (no-op for HTTP backends)."""
+
     def insert(self, table_name, rows):
         """Insert one row or a list. Returns the number of rows newly written."""
         rows = [rows] if isinstance(rows, dict) else list(rows)

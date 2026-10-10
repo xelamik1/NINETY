@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import sqlite3
 from .base import Store, StoreError, utc_now
-from .schema import tables
+from .schema import seed_leagues, tables
 
 
 def _utc(value):
@@ -37,6 +37,10 @@ class LocalStore(Store):
             elif spec.rule == "limited_update":
                 self.db.execute(f'CREATE TRIGGER IF NOT EXISTS "{spec.name}_no_delete" BEFORE DELETE '
                                 f'ON "{spec.name}" BEGIN SELECT RAISE(ABORT, \'no delete\'); END')
+
+        for league in seed_leagues():
+            if self._get("leagues", {"league_id": league["league_id"]}) is None:
+                self._insert("leagues", league)
 
     def close(self):
         self.db.close()
