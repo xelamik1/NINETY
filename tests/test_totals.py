@@ -1,0 +1,126 @@
+"""Totals model (roadmap P2.3). Synthetic games, no network."""
+import math
+import random
+import unittest
+from unittest import mock
+from ninety.models import boxsums, totals, trainer
+from ninety.models.totals import TotalsParams
+from ninety.runlog import RunLog
+from ninety.sports.nba import teams
+from ninety.store.local import LocalStore
+from tests.test_trainer import synthetic_games
+
+SMALL = [TotalsParams(rate_lr=r, carry_over=c) for r in (0.03, 0.1) for c in (0.5, 0.9)]
+
+
+def boxes_for(games, poss=100.0, missing=()):
+    out = {}
+    for g in games:
+        for side in ("home", "away"):
+            key = (g["game_id"], g[f"{side}_id"])
+            out[key] = None if g["game_id"] in missing else {"possessions": poss}
+    return out
+
+
+def log(game_id, player, team, stats, dnp=False, observed="2026-01-01T00:00:00+00:00"):
+    return {"id": f"pgl:{game_id}:{player}:{observed}", "game_id": game_id, "player_id": f"espn:nba:player:{player}",
+            "team_id": team, "starter": True, "did_not_play": dnp, "minutes_seconds": None if dnp else 1800,
+            "minutes_precision": "minutes", "stats": stats, "source": "test", "observed_at": observed}
+
+
+class CrpsTest(unittest.TestCase):
+    def test_known_values(self):
+        # CRPS of N(0,1) at its mean = (sqrt(2) - 1) / sqrt(pi)
+        self.assertAlmostEqual(totals.crps_normal(0, 0, 1), (math.sqrt(2) - 1) / math.sqrt(math.pi))
+        self.assertGreater(totals.crps_normal(10, 0, 1), totals.crps_normal(1, 0, 1))
+        self.assertAlmostEqual(totals.crps_normal(220, 230, 15), totals.crps_normal(240, 230, 15))
+
+
+class BoxSumsTest(unittest.TestCase):
+    def setUp(self):
+        self.store = LocalStore()
+        self.store.upsert("teams", teams.store_rows())
+        for p in ("1", "2", "3", "4"):
+            self.store.upsert("players", {"player_id": f"espn:nba:player:{p}", "league_id": "NBA", "name": p})
+
+    def tearDown(self):
+        self.store.close()
+
+    def test_sums_dnp_and_missing(self):
+        full = {"pts": 20, "fga": 15, "fta": 5, "oreb": 2, "tov": 3}
+        self.store.insert("player_game_logs", [
+            log("g1", "1", "nba:team:BOS", full), log("g1", "2", "nba:team:BOS", {k: None for k in full}, dnp=True),
+            log("g1", "3", "nba:team:NYK", full), log("g1", "4", "nba:team:NYK", {**full, "oreb": None})])
+        boxes = boxsums.team_boxes(self.store)
+        self.assertEqual(boxes[("g1", "nba:team:BOS")]["possessions"], 15 - 2 + 3 + 0.44 * 5)
+        self.assertIsNone(boxes[("g1", "nba:team:NYK")])      # one missing count -> unavailable, not zero
+
+    def test_latest_observation_wins(self):
+        self.store.insert("player_game_logs", [
+            log("g1", "1", "nba:team:BOS", {"pts": 10, "fga": 10, "fta": 0, "oreb": 0, "tov": 0}),
+            log("g1", "1", "nba:team:BOS", {"pts": 12, "fga": 11, "fta": 0, "oreb": 0, "tov": 0},
+                observed="2026-01-02T00:00:00+00:00")])
+        self.assertEqual(boxsums.team_boxes(self.store)[("g1", "nba:team:BOS")]["pts"], 12)
+
+
+class ReplayTest(unittest.TestCase):
+    def test_first_game_is_league_average(self):
+        g = synthetic_games()[:1]
+        (row,) = totals.replay(g, boxes_for(g))
+        self.assertAlmostEqual(row["exp_total"], 2 * totals.START_PACE * totals.START_RATE / 100)
+        self.assertAlmostEqual(row["exp_margin"], totals.START_PACE * TotalsParams().home_edge / 100)
+
+    def test_no_future_information_and_order(self):
+        games = synthetic_games()
+        boxes = boxes_for(games)
+        full = totals.replay(games, boxes)
+        self.assertEqual(totals.replay(games[:100], boxes), full[:100])
+        shuffled = games[:]
+        random.Random(2).shuffle(shuffled)
+        self.assertEqual(totals.replay(shuffled, boxes), full)
+
+    def test_high_scoring_team_rises(self):
+        games = synthetic_games()[:60]
+        for g in games:
+            if g["home_id"] == "nba:team:ATL":
+                g["home_score"] += 30
+        rows = totals.replay(games, boxes_for(games))
+        later = [r for r, g in zip(rows, games) if g["home_id"] == "nba:team:ATL"]
+        self.assertGreater(later[-1]["exp_home"], later[0]["exp_home"])
+
+    def test_missing_box_falls_back_to_points(self):
+        games = synthetic_games()[:40]
+        rows = totals.replay(games, boxes_for(games, missing={g["game_id"] for g in games}))
+        self.assertTrue(all(not r["possessions_known"] for r in rows))
+        self.assertTrue(all(math.isfinite(r["exp_total"]) for r in rows))
+
+
+class TrainTotalsTest(unittest.TestCase):
+    def test_locked_results_do_not_choose_settings(self):
+        games = synthetic_games()
+        boxes = boxes_for(games)
+        report = trainer.train_totals(games, boxes, grid=SMALL)
+        self.assertEqual(report["locked"]["total"]["n"], 72)
+        self.assertIn("crps", report["baselines"]["locked"]["total"])
+        labels = trainer.split(games)
+        changed = [dict(g, home_score=g["home_score"] + 40) if labels[g["game_id"]] == "locked" else g for g in games]
+        self.assertEqual(trainer.train_totals(changed, boxes, grid=SMALL)["params"], report["params"])
+
+    def test_registered_as_totals_challenger(self):
+        store = LocalStore()
+        try:
+            store.upsert("teams", teams.store_rows())
+            store.insert("games", synthetic_games())
+            with mock.patch.object(trainer, "totals_candidates", lambda: iter(SMALL)):
+                with RunLog(store, "train", {}) as run:
+                    version_id, report = trainer.run_totals_training(store, run)
+            row = store.get("model_versions", {"version_id": version_id})
+            self.assertEqual((row["kind"], row["status"]), ("totals", "challenger"))
+            self.assertIn("sigma_total", row["params"])
+            self.assertEqual(row["training"]["possessions_known_share"], 0.0)   # no box scores stored here
+        finally:
+            store.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

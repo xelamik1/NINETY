@@ -94,6 +94,16 @@ class EloReplayTest(unittest.TestCase):
         self.assertAlmostEqual(preds[1]["home_pre"], 1505 + 0.75 * (after_first - 1505))
         self.assertIsNotNone(preds[1]["home_rest_days"])
 
+    def test_no_update_games_are_predicted_but_not_learned(self):
+        games = self.season()
+        frozen = frozenset(x["game_id"] for x in games[20:30])
+        preds, final, _ = replay(games, no_update=frozen)
+        self.assertEqual(len(preds), 60)
+        changed = [dict(x, home_score=x["home_score"] + 50) if x["game_id"] in frozen else x for x in games]
+        preds2, final2, _ = replay(changed, no_update=frozen)
+        self.assertEqual(final, final2)          # their results never reach any rating
+        self.assertEqual([p["p_home"] for p in preds], [p["p_home"] for p in preds2])
+
     def test_deterministic_version_id(self):
         self.assertEqual(EloParams().version_id(), EloParams().version_id())
         self.assertNotEqual(EloParams().version_id(), EloParams(k=25).version_id())

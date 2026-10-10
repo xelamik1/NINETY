@@ -75,9 +75,10 @@ def train(games, grid=None):
     months = sorted({v[4:] for v in labels.values() if v.startswith("dev:")})
     full_grid = grid is None
     grid = list(grid or candidates())
+    locked_ids = frozenset(gid for gid, v in labels.items() if v == "locked")
     scored = []
     for params in grid:
-        predictions, _, _ = replay(games, params)
+        predictions, _, _ = replay(games, params, no_update=locked_ids)   # choosing: locked results unseen
         per_month = {m: _pairs(predictions, lambda p, m=m: labels[p["game_id"]] == "dev:" + m) for m in months}
         dev = [pair for m in months for pair in per_month[m]]
         scored.append({"params": params, "predictions": predictions, "per_month": per_month,
@@ -92,8 +93,9 @@ def train(games, grid=None):
         chosen = min(scored, key=lambda s: (earlier_loss(s), json.dumps(s["params"].as_dict(), sort_keys=True)))
         rolling.extend(chosen["per_month"][month])
 
-    default = next((s for s in scored if s["params"] == EloParams()), None)
-    default_predictions = default["predictions"] if default else replay(games, EloParams())[0]
+    # Reporting: normal replay (every result updates, as in real use) with the chosen settings.
+    best = dict(best, predictions=replay(games, best["params"])[0])
+    default_predictions = replay(games, EloParams())[0]
     dev_games = [p for p in best["predictions"] if labels[p["game_id"]].startswith("dev:")]
     home_rate = sum(p["home_won"] for p in dev_games) / len(dev_games)
     is_locked = lambda p: labels[p["game_id"]] == "locked"
@@ -173,3 +175,105 @@ def promote(store, version_id, approved_by, now=None):
 def champion(store, kind="elo", league_id="NBA"):
     rows = store.select("model_versions", {"league_id": league_id, "kind": kind, "status": "champion"}, limit=2)
     return rows[0] if rows else None
+
+
+# ---------------- totals (P2.3) ----------------
+
+TOTALS_GRID = {"rate_lr": (0.03, 0.06, 0.1), "pace_lr": (0.03, 0.06, 0.1),
+               "carry_over": (0.5, 0.7, 0.9), "home_edge": (1.0, 2.5, 4.0)}
+
+
+def totals_candidates():
+    from .totals import TotalsParams
+    keys = list(TOTALS_GRID)
+    for values in itertools.product(*(TOTALS_GRID[k] for k in keys)):
+        yield TotalsParams(**dict(zip(keys, values)))
+
+
+def _baseline_rows(games, labels):
+    """Simple baseline: total = average of all earlier totals; margin = dev-average home margin."""
+    rows, seen = [], []
+    for g in games:
+        total = g["home_score"] + g["away_score"]
+        rows.append({"game_id": g["game_id"], "exp_total": sum(seen) / len(seen) if seen else 225.0,
+                     "total": total, "margin": g["home_score"] - g["away_score"]})
+        seen.append(total)
+    dev = [r for r in rows if labels[r["game_id"]].startswith("dev:")]
+    home_margin = sum(r["margin"] for r in dev) / len(dev)
+    for r in rows:
+        r["exp_margin"] = home_margin
+    return rows
+
+
+def train_totals(games, boxes, grid=None):
+    """Pure: games + team boxes -> report. Settings chosen on dev CRPS (total + margin); locked scored once."""
+    from . import totals as tm
+    if len(games) < MIN_GAMES:
+        raise ValueError(f"need at least {MIN_GAMES} finished games to train, have {len(games)}")
+    labels = split(games)
+    is_dev = lambda r: labels[r["game_id"]].startswith("dev:")
+    is_locked = lambda r: labels[r["game_id"]] == "locked"
+    full_grid = grid is None
+    grid = list(grid or totals_candidates())
+    locked_ids = frozenset(gid for gid, v in labels.items() if v == "locked")
+    scored = []
+    for params in grid:
+        rows = tm.replay(games, boxes, params, no_update=locked_ids)   # choosing: locked results unseen
+        dev = [r for r in rows if is_dev(r)]
+        s_total, s_margin = tm.residual_sigma(dev, "exp_total", "total"), tm.residual_sigma(dev, "exp_margin", "margin")
+        objective = tm.score(dev, "exp_total", "total", s_total)["crps"] + tm.score(dev, "exp_margin", "margin", s_margin)["crps"]
+        scored.append({"params": params, "rows": rows, "sigma_total": s_total, "sigma_margin": s_margin,
+                       "objective": objective})
+    best = min(scored, key=lambda s: (s["objective"], json.dumps(s["params"].as_dict(), sort_keys=True)))
+    best = dict(best, rows=tm.replay(games, boxes, best["params"]))   # reporting: normal replay
+    base = _baseline_rows(games, labels)
+    base_dev = [r for r in base if is_dev(r)]
+    b_total, b_margin = tm.residual_sigma(base_dev, "exp_total", "total"), tm.residual_sigma(base_dev, "exp_margin", "margin")
+    dev_rows = [r for r in best["rows"] if is_dev(r)]
+    locked_rows = [r for r in best["rows"] if is_locked(r)]
+    base_locked = [r for r in base if is_locked(r)]
+    return {
+        "params": best["params"].as_dict(),
+        "sigma_total": round(best["sigma_total"], 3), "sigma_margin": round(best["sigma_margin"], 3),
+        "grid_size": len(grid),
+        "edge_of_grid": [k for k, v in TOTALS_GRID.items() if full_grid and best["params"].as_dict()[k] in (min(v), max(v))],
+        "blocks": {"warmup": sum(v == "warmup" for v in labels.values()), "dev": len(dev_rows), "locked": len(locked_rows)},
+        "possessions_known_share": round(sum(r["possessions_known"] for r in best["rows"]) / len(best["rows"]), 3),
+        "dev": {"total": tm.score(dev_rows, "exp_total", "total", best["sigma_total"]),
+                "margin": tm.score(dev_rows, "exp_margin", "margin", best["sigma_margin"])},
+        "locked": {"total": tm.score(locked_rows, "exp_total", "total", best["sigma_total"]),
+                   "margin": tm.score(locked_rows, "exp_margin", "margin", best["sigma_margin"])},
+        "baselines": {"locked": {"total": tm.score(base_locked, "exp_total", "total", b_total),
+                                 "margin": tm.score(base_locked, "exp_margin", "margin", b_margin)},
+                      "description": "total = average of all earlier totals; margin = dev-average home margin"},
+        "data_hash": data_hash(games),
+        "trained_through": max(r["scheduled_at"] for r in dev_rows),
+        "games": len(games), "first_game": games[0]["scheduled_at"], "last_game": games[-1]["scheduled_at"],
+    }
+
+
+def run_totals_training(store, run, league_id="NBA"):
+    from .boxsums import team_boxes
+    from .totals import TotalsParams
+    games = finished_games(store, league_id)
+    boxes = team_boxes(store, league_id)
+    run.count("games", len(games))
+    report = train_totals(games, boxes)
+    params = TotalsParams(**report["params"])
+    row = {"version_id": f"{params.version_id(league_id)}-d{report['data_hash'][:8]}", "league_id": league_id,
+           "kind": "totals", "params": {**params.as_dict(), "sigma_total": report["sigma_total"],
+                                        "sigma_margin": report["sigma_margin"]},
+           "trained_through": report["trained_through"],
+           "training": {"method": "grid search on dev CRPS (total + margin); locked = last 20% of each season",
+                        "grid": {k: list(v) for k, v in TOTALS_GRID.items()}, "grid_size": report["grid_size"],
+                        "blocks": report["blocks"], "data_hash": report["data_hash"], "games": report["games"],
+                        "possessions_known_share": report["possessions_known_share"],
+                        "trained_at": datetime.now(timezone.utc).isoformat()},
+           "metrics": {k: report[k] for k in ("dev", "locked", "baselines")}, "code_hash": None,
+           "status": "challenger"}
+    if store.get("model_versions", {"version_id": row["version_id"]}) is None:
+        store.insert("model_versions", row)
+        run.count("versions_new", 1)
+    else:
+        run.count("versions_existing", 1)
+    return row["version_id"], report

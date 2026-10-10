@@ -58,8 +58,12 @@ def _game_day(game):
     return to_eastern(_instant(game["scheduled_at"])).date()
 
 
-def replay(games, params=EloParams()):
+def replay(games, params=EloParams(), no_update=frozenset()):
     """Finished games -> (per-game predictions, final ratings, rating history).
+
+    no_update: game_ids that are predicted but whose results do NOT move ratings.
+    The trainer uses this for locked games while choosing settings, so locked
+    results can't influence the choice even indirectly through later ratings.
 
     predictions: one dict per game with the pregame home win probability.
     history: (game, team_id, rating after that game, games played) for every team-game.
@@ -92,6 +96,13 @@ def replay(games, params=EloParams()):
                             "home_rest_days": rest["home"], "away_rest_days": rest["away"],
                             "home_won": home_won, "margin": g["home_score"] - g["away_score"]})
         margin = g["home_score"] - g["away_score"]
+        if g["game_id"] in no_update:
+            for side in ("home", "away"):
+                team = g[f"{side}_id"]
+                last_day[team] = day
+                played[team] = played.get(team, 0) + 1
+                history.append((g, team, rating[team], played[team]))
+            continue
         multiplier = mov_multiplier(margin, diff if home_won else -diff) if params.mov else 1.0
         delta = params.k * multiplier * ((1.0 if home_won else 0.0) - p_home)
         rating[g["home_id"]] = pre["home"] + delta

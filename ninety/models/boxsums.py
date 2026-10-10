@@ -1,0 +1,38 @@
+"""Team box-score totals per game, built from stored player lines.
+
+possessions ~ FGA - OREB + TOV + 0.44 x FTA  (the standard estimate)
+
+If any player who played has a missing count, that team's box for that game is
+marked unavailable (None). It is never filled with zeros: a model must then fall
+back to something it knows (points), not pretend the missing stats were 0.
+"""
+NEEDED = ("pts", "fga", "fta", "oreb", "tov")
+
+
+def team_boxes(store, league_id="NBA"):
+    """-> {(game_id, team_id): {"pts", "fga", "fta", "oreb", "tov", "possessions"} or None}"""
+    latest = {}
+    for row in store.select_all("player_game_logs", order_by="observed_at"):
+        latest[(row["game_id"], row["player_id"])] = row          # newest observation wins
+    boxes, broken = {}, set()
+    for (game_id, _), row in latest.items():
+        key = (game_id, row["team_id"])
+        if row["did_not_play"]:
+            boxes.setdefault(key, {k: 0 for k in NEEDED})
+            continue
+        stats = row["stats"] or {}
+        if any(stats.get(k) is None for k in NEEDED):
+            broken.add(key)
+            continue
+        box = boxes.setdefault(key, {k: 0 for k in NEEDED})
+        for k in NEEDED:
+            box[k] += stats[k]
+    out = {}
+    for key, box in boxes.items():
+        if key in broken:
+            out[key] = None
+        else:
+            out[key] = {**box, "possessions": box["fga"] - box["oreb"] + box["tov"] + 0.44 * box["fta"]}
+    for key in broken - set(out):
+        out[key] = None
+    return out

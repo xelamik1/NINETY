@@ -229,10 +229,12 @@ def _fmt_metrics(name, m):
 
 
 @command("train", "Fit a model's settings on past games (time-ordered) and save it as a challenger.",
-         [(("--kind",), {"default": "elo", "choices": ["elo"], "help": "which model"}),
+         [(("--kind",), {"default": "elo", "choices": ["elo", "totals"], "help": "which model"}),
           (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"})])
 def train_command(ctx, args):
     from .models import trainer
+    if args.kind == "totals":
+        return _train_totals(ctx)
     version_id, r = trainer.run_training(ctx.store, ctx.run)
     b = r["blocks"]
     lines = [f"Trained {args.kind} on {r['games']} games ({r['first_game'][:10]} to {r['last_game'][:10]}); "
@@ -256,7 +258,33 @@ def train_command(ctx, args):
     return "\n".join(lines)
 
 
-@command("promote", "Make a challenger the champion model (needs Alex's explicit approval).",
+def _train_totals(ctx):
+    from .models import trainer
+    version_id, r = trainer.run_totals_training(ctx.store, ctx.run)
+    b = r["blocks"]
+
+    def row(name, m):
+        if not m.get("n"):
+            return f"  {name:<30} n=0"
+        return (f"  {name:<30} n={m['n']:<5} CRPS {m['crps']:.2f} (±{m['crps_se']:.2f})  MAE {m['mae']:.2f}  "
+                f"bias {m['bias']:+.2f}")
+    lines = [f"Trained totals on {r['games']} games ({r['first_game'][:10]} to {r['last_game'][:10]}); "
+             f"{r['grid_size']} settings tried; real possessions for {r['possessions_known_share']:.0%} of games.",
+             f"Blocks: warm-up {b['warmup']}, dev {b['dev']}, locked {b['locked']} (never used for choosing).",
+             f"Chosen settings: {r['params']}; spread (sd) total {r['sigma_total']:.1f}, margin {r['sigma_margin']:.1f} points",
+             "All numbers in points; lower CRPS/MAE = better; bias = forecast minus actual.",
+             row("dev total", r["dev"]["total"]), row("LOCKED total: this model", r["locked"]["total"]),
+             row("LOCKED total: baseline", r["baselines"]["locked"]["total"]),
+             row("dev margin", r["dev"]["margin"]), row("LOCKED margin: this model", r["locked"]["margin"]),
+             row("LOCKED margin: baseline", r["baselines"]["locked"]["margin"]),
+             f"Baseline = {r['baselines']['description']}."]
+    if r.get("edge_of_grid"):
+        lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")
+    lines.append(f"Saved as challenger {version_id}.")
+    return "\n".join(lines)
+
+
+@command("promote","Make a challenger the champion model (needs Alex's explicit approval).",
          [(("--version",), {"required": True, "help": "model version id"}),
           (("--approved-by",), {"required": True, "help": "who approved (e.g. Alex)"}),
           (("--confirm",), {"action": "store_true", "help": "required: confirms the approval is real"})])
