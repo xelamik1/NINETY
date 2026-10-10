@@ -91,7 +91,7 @@ def _upsert_players(store, players, cache=None):
         existing = cache.get(row["player_id"]) or store.get("players", {"player_id": row["player_id"]})
         if existing and existing.get("last_seen_at") and _instant(existing["last_seen_at"]) > _instant(row["last_seen_at"]):
             row = {**row, "last_team_id": existing["last_team_id"], "last_seen_at": existing["last_seen_at"]}
-        if existing and all(existing.get(k) == row[k] for k in row if k != "last_seen_at")                 and _instant(existing["last_seen_at"]) == _instant(row["last_seen_at"]):
+        if existing and existing.get("last_seen_at")                 and all(existing.get(k) == row[k] for k in row if k != "last_seen_at")                 and _instant(existing["last_seen_at"]) == _instant(row["last_seen_at"]):
             cache[row["player_id"]] = existing
             continue
         store.upsert("players", row)

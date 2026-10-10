@@ -112,6 +112,16 @@ class BoxscoreTest(unittest.TestCase):
         player = self.store.get("players", {"player_id": "espn:nba:player:4017844"})
         self.assertEqual(player["last_team_id"], "nba:team:NYK")
 
+    def test_player_first_seen_in_injury_feed(self):
+        # The injury feed creates players with no last_seen_at; a later box score must fill it in.
+        self.store.upsert("players", {"player_id": "espn:nba:player:4017844", "league_id": "NBA",
+                                      "name": "Guerschon Yabusele", "provider_ids": {"espn": "4017844"},
+                                      "last_team_id": None, "last_seen_at": None})
+        self.pull()
+        player = self.store.get("players", {"player_id": "espn:nba:player:4017844"})
+        self.assertEqual(player["last_team_id"], "nba:team:CHI")
+        self.assertIsNotNone(player["last_seen_at"])
+
     def test_repull_unchanged_and_correction_appends(self):
         self.pull()
         run = self.pull(now=datetime(2026, 10, 10, 13, 0, tzinfo=timezone.utc))
