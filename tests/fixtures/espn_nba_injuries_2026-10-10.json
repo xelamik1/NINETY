@@ -1,0 +1,424 @@
+{
+ "timestamp": "2026-10-10T05:10:50Z",
+ "status": "success",
+ "season": {
+  "year": 2027,
+  "type": 1,
+  "name": "Preseason",
+  "displayName": "2026-27"
+ },
+ "injuries": [
+  {
+   "id": "1",
+   "displayName": "Atlanta Hawks",
+   "injuries": [
+    {
+     "id": "533678",
+     "status": "Day-To-Day",
+     "date": "2026-10-09T02:30Z",
+     "shortComment": "Gilbert didn't play in Thursday's 123-116 preseason win over the Spurs due to left patella tendinitis, Lauren L. Williams of The Atlanta Journal-Constitution reports.",
+     "details": {
+      "fantasyStatus": {
+       "description": "GTD",
+       "abbreviation": "GTD"
+      },
+      "type": "Knee",
+      "location": "Leg",
+      "detail": "Tendinitis",
+      "side": "Left",
+      "returnDate": "2026-10-10"
+     },
+     "athlete": {
+      "displayName": "Keshon Gilbert",
+      "shortName": "K. Gilbert",
+      "position": {
+       "abbreviation": "G"
+      },
+      "team": {
+       "id": "1"
+      },
+      "links": [
+       {
+        "rel": [
+         "playercard",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/_/id/4585618/keshon-gilbert"
+       },
+       {
+        "rel": [
+         "stats",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/stats/_/id/4585618/keshon-gilbert"
+       }
+      ]
+     }
+    },
+    {
+     "id": "533614",
+     "status": "Day-To-Day",
+     "date": "2026-10-08T22:33Z",
+     "shortComment": "Dort (knee) has been ruled out for Thursday's preseason matchup with San Antonio, Brad Rowland of the Locked On Podcast Network reports.",
+     "details": {
+      "fantasyStatus": {
+       "description": "GTD",
+       "abbreviation": "GTD"
+      },
+      "type": "Knee",
+      "location": "Leg",
+      "detail": "Bruise",
+      "side": "Right",
+      "returnDate": "2026-10-10"
+     },
+     "athlete": {
+      "displayName": "Luguentz Dort",
+      "shortName": "L. Dort",
+      "position": {
+       "abbreviation": "G"
+      },
+      "team": {
+       "id": "1"
+      },
+      "links": [
+       {
+        "rel": [
+         "playercard",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/_/id/4397020/luguentz-dort"
+       },
+       {
+        "rel": [
+         "stats",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/stats/_/id/4397020/luguentz-dort"
+       }
+      ]
+     }
+    },
+    {
+     "id": "533612",
+     "status": "Day-To-Day",
+     "date": "2026-10-08T22:31Z",
+     "shortComment": "Johnson (rest) has been ruled out for Thursday's preseason game against San Antonio, Brad Rowland of the Locked On Podcast Network reports.",
+     "details": {
+      "fantasyStatus": {
+       "description": "GTD",
+       "abbreviation": "GTD"
+      },
+      "type": "Rest",
+      "location": "Other",
+      "returnDate": "2026-10-10"
+     },
+     "athlete": {
+      "displayName": "Jalen Johnson",
+      "shortName": "J. Johnson",
+      "position": {
+       "abbreviation": "F"
+      },
+      "team": {
+       "id": "1"
+      },
+      "links": [
+       {
+        "rel": [
+         "playercard",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/_/id/4701230/jalen-johnson"
+       },
+       {
+        "rel": [
+         "stats",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/stats/_/id/4701230/jalen-johnson"
+       }
+      ]
+     }
+    },
+    {
+     "id": "-57577",
+     "status": "Out",
+     "date": "2026-09-21T19:50Z",
+     "shortComment": "Veesaar was diagnosed with a torn right ACL and is expected to miss the 2026-27 season, the Hawks announced Monday.",
+     "details": {
+      "fantasyStatus": {
+       "description": "OFS",
+       "abbreviation": "OFS"
+      },
+      "type": "Knee",
+      "location": "Leg",
+      "side": "Right",
+      "returnDate": "2027-07-01"
+     },
+     "athlete": {
+      "displayName": "Henri Veesaar",
+      "shortName": "H. Veesaar",
+      "position": {
+       "abbreviation": "C"
+      },
+      "team": {
+       "id": "1"
+      },
+      "links": [
+       {
+        "rel": [
+         "playercard",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/_/id/5105571/henri-veesaar"
+       },
+       {
+        "rel": [
+         "stats",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/stats/_/id/5105571/henri-veesaar"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "12",
+   "displayName": "LA Clippers",
+   "injuries": [
+    {
+     "id": "533477",
+     "status": "Day-To-Day",
+     "date": "2026-10-07T20:42Z",
+     "shortComment": "Sanders (hip) was limited to individual player development work and did not take part in five-on-five activity Wednesday, Tomer Azarly of ClutchPoints.com reports. Azarly adds that the Clippers said Sanders is day-to-day.",
+     "details": {
+      "fantasyStatus": {
+       "description": "GTD",
+       "abbreviation": "GTD"
+      },
+      "type": "Hip",
+      "location": "Torso",
+      "side": "Left",
+      "returnDate": "2026-10-10"
+     },
+     "athlete": {
+      "displayName": "Kobe Sanders",
+      "shortName": "K. Sanders",
+      "position": {
+       "abbreviation": "G"
+      },
+      "team": {
+       "id": "12"
+      },
+      "links": [
+       {
+        "rel": [
+         "playercard",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/_/id/4702352/kobe-sanders"
+       },
+       {
+        "rel": [
+         "stats",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/stats/_/id/4702352/kobe-sanders"
+       }
+      ]
+     }
+    },
+    {
+     "id": "533475",
+     "status": "Day-To-Day",
+     "date": "2026-10-07T20:35Z",
+     "shortComment": "Beal (knee) isn't participating in five-on-five work and is doing individual player development work, Tomer Azarly of ClutchPoints.com reports. Azarly adds that the Clippers said Wednesday that Beal is continuing to have inflammation managed.",
+     "details": {
+      "fantasyStatus": {
+       "description": "GTD",
+       "abbreviation": "GTD"
+      },
+      "type": "Knee",
+      "location": "Leg",
+      "detail": "Inflammation",
+      "side": "Not Specified",
+      "returnDate": "2026-10-10"
+     },
+     "athlete": {
+      "displayName": "Bradley Beal",
+      "shortName": "B. Beal",
+      "position": {
+       "abbreviation": "G"
+      },
+      "team": {
+       "id": "12"
+      },
+      "links": [
+       {
+        "rel": [
+         "playercard",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/_/id/6580/bradley-beal"
+       },
+       {
+        "rel": [
+         "stats",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/stats/_/id/6580/bradley-beal"
+       }
+      ]
+     }
+    },
+    {
+     "id": "533234",
+     "status": "Out",
+     "date": "2026-10-05T22:21Z",
+     "shortComment": "Strus has been diagnosed with a partially torn plantar fascia in his right foot and he will be re-evaluated in four weeks, Ohm Youngmisuk of ESPN.com reports.",
+     "details": {
+      "fantasyStatus": {
+       "description": "OUT",
+       "abbreviation": "OUT"
+      },
+      "type": "Foot",
+      "location": "Leg",
+      "side": "Right",
+      "returnDate": "2026-11-02"
+     },
+     "athlete": {
+      "displayName": "Max Strus",
+      "shortName": "M. Strus",
+      "position": {
+       "abbreviation": "G"
+      },
+      "team": {
+       "id": "12"
+      },
+      "links": [
+       {
+        "rel": [
+         "playercard",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/_/id/4065778/max-strus"
+       },
+       {
+        "rel": [
+         "stats",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/stats/_/id/4065778/max-strus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "532876",
+     "status": "Out",
+     "date": "2026-09-28T18:07Z",
+     "shortComment": "Niederhauser (foot) won't be ready for the start of the season, Law Murray of The Athletic reports.",
+     "details": {
+      "fantasyStatus": {
+       "description": "OUT",
+       "abbreviation": "OUT"
+      },
+      "type": "Foot",
+      "location": "Leg",
+      "detail": "Surgery",
+      "side": "Right",
+      "returnDate": "2026-11-01"
+     },
+     "athlete": {
+      "displayName": "Yanic Konan Niederhauser",
+      "shortName": "Y. Niederhauser",
+      "position": {
+       "abbreviation": "C"
+      },
+      "team": {
+       "id": "12"
+      },
+      "links": [
+       {
+        "rel": [
+         "playercard",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/_/id/5108024/yanic-konan-niederhauser"
+       },
+       {
+        "rel": [
+         "stats",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/stats/_/id/5108024/yanic-konan-niederhauser"
+       }
+      ]
+     }
+    },
+    {
+     "id": "532875",
+     "status": "Out",
+     "date": "2026-09-28T18:01Z",
+     "shortComment": "Ingram won't be ready for the start of the season due to a partially torn Achilles, per Joey Linn of SI.com.",
+     "details": {
+      "fantasyStatus": {
+       "description": "OUT",
+       "abbreviation": "OUT"
+      },
+      "type": "Achilles",
+      "location": "Leg",
+      "detail": "Surgery",
+      "side": "Not Specified",
+      "returnDate": "2026-11-01"
+     },
+     "athlete": {
+      "displayName": "Brandon Ingram",
+      "shortName": "B. Ingram",
+      "position": {
+       "abbreviation": "F"
+      },
+      "team": {
+       "id": "28"
+      },
+      "links": [
+       {
+        "rel": [
+         "playercard",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/_/id/3913176/brandon-ingram"
+       },
+       {
+        "rel": [
+         "stats",
+         "desktop",
+         "athlete"
+        ],
+        "href": "https://www.espn.com/nba/player/stats/_/id/3913176/brandon-ingram"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

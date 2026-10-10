@@ -117,24 +117,45 @@ def _ensure_players(store, players):
 
 
 def parse_lineup(body, game, observed_at):
-    """Pregame summary -> starter rows. [] when ESPN hasn't published starters yet."""
+    """Pregame summary -> starter rows. [] when ESPN hasn't published starters yet.
+
+    Pregame rows have no stats, so the strict box-score validator is not used here;
+    the game identity check (same ESPN game, same home/away teams) still is.
+    """
     if game["status"] != "scheduled":
         return [], []
     expected = {"event_id": game["game_id"], "league": "NBA",
                 "home": {"id": "espn:nba:team:" + teams.code_for(game["home_id"], "espn_id")},
                 "away": {"id": "espn:nba:team:" + teams.code_for(game["away_id"], "espn_id")},
                 "season": None, "phase": game["phase"], "game_number": None, "scheduled_at": game["scheduled_at"]}
-    result = details.basketball_details(body, expected)
-    starters = [p for p in result["players"] if p["starter"] is True]
-    players, rows = [], []
-    for p in starters:
-        team_id = game["home_id"] if p["side"] == "home" else game["away_id"]
-        players.append({"player_id": p["player_id"], "league_id": "NBA", "name": p["name"],
-                        "position": p["position"], "provider_ids": {"espn": p["player_id"].rsplit(":", 1)[-1]},
-                        "last_team_id": team_id, "last_seen_at": None})
-        rows.append(_row({"league_id": "NBA", "game_id": game["game_id"], "player_id": p["player_id"],
-                          "team_id": team_id, "status": "starting", "detail": None, "source": LINEUP_SOURCE,
-                          "source_published_at": None, "raw": {"side": p["side"]}}, observed_at))
+    if body["header"]["league"]["slug"] != "nba":
+        raise ValueError("wrong league")
+    details.check_identity(providers.espn_event(body["header"], "NBA"), expected)
+    sides = {code: side for side, code in ((s, expected[s]["id"].rsplit(":", 1)[-1]) for s in ("home", "away"))}
+    players, rows, seen = [], [], set()
+    for team in (body.get("boxscore") or {}).get("players") or []:
+        side = sides.get(str((team.get("team") or {}).get("id")))
+        if side is None:
+            raise ValueError("unknown lineup team")
+        team_id = game[f"{side}_id"]
+        for group in team.get("statistics") or []:
+            for entry in group.get("athletes") or []:
+                athlete = entry.get("athlete") or {}
+                if entry.get("starter") is not True or not athlete.get("id"):
+                    continue
+                player_id = "espn:nba:player:" + providers.text(athlete["id"])
+                if player_id in seen:
+                    continue
+                seen.add(player_id)
+                players.append({"player_id": player_id, "league_id": "NBA",
+                                "name": providers.text(athlete.get("displayName") or athlete["id"]),
+                                "position": (athlete.get("position") or {}).get("abbreviation"),
+                                "provider_ids": {"espn": str(athlete["id"])}, "last_team_id": team_id,
+                                "last_seen_at": None})
+                rows.append(_row({"league_id": "NBA", "game_id": game["game_id"], "player_id": player_id,
+                                  "team_id": team_id, "status": "starting", "detail": None,
+                                  "source": LINEUP_SOURCE, "source_published_at": None,
+                                  "raw": {"side": side}}, observed_at))
     return players, rows
 
 
