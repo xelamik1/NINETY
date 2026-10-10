@@ -58,6 +58,17 @@ def recent_runs(ctx, args):
     return "\n".join(lines)
 
 
+@command("load-teams", "Load a league's teams and their venue codes into the brain (safe to re-run).",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league to load"})])
+def load_teams(ctx, args):
+    from .sports.nba import teams as nba_teams
+    if ctx.store.get("leagues", {"league_id": nba_teams.LEAGUE_ID}) is None:
+        raise StoreError(f"league {nba_teams.LEAGUE_ID} is missing from the brain")
+    rows = nba_teams.store_rows()
+    ctx.run.count("teams", ctx.store.upsert("teams", rows))
+    return f"OK: {len(rows)} {args.league} teams loaded"
+
+
 # ---------------- runner ----------------
 
 def build_parser():

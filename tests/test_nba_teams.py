@@ -88,5 +88,30 @@ class NbaStoreRowsTest(unittest.TestCase):
                          {"espn": "9", "espn_abbrev": "GS", "kalshi": "GSW", "polymarket_us": "gs"})
 
 
+class LoadTeamsCommandTest(unittest.TestCase):
+    def test_load_teams_is_idempotent_and_logged(self):
+        import contextlib, io
+        from ninety import __main__ as menu
+        from ninety.settings import Settings
+        from ninety.store.local import LocalStore
+        store = LocalStore()
+        try:
+            for _ in range(2):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = menu.main(["load-teams", "--league", "NBA"], settings=Settings(), store=store)
+                self.assertEqual(code, 0)
+                self.assertIn("OK: 30 NBA teams loaded", out.getvalue())
+            rows = store.select("teams", {"league_id": "NBA"})
+            self.assertEqual(len(rows), 30)
+            phx = store.get("teams", {"team_id": "nba:team:PHX"})
+            self.assertEqual(phx["provider_ids"]["polymarket_us"], "pho")
+            runs = store.select("runs", {"command": "load-teams"})
+            self.assertEqual([r["status"] for r in runs], ["ok", "ok"])
+            self.assertEqual(runs[0]["counts"], {"teams": 30})
+        finally:
+            store.close()
+
+
 if __name__ == "__main__":
     unittest.main()
