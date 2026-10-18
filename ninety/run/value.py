@@ -1,0 +1,160 @@
+"""Value view: "most likely" is not the same as "good value".
+
+For each published forecast we find the price you could actually have paid (the ask)
+at a chosen time, subtract the venue's fee, and compare:
+
+    edge = model probability - ask - fee per contract
+
+A forecast is a value CANDIDATE only if the edge clears a threshold AND the market is
+real (an ask exists, the book isn't empty, bid/ask gap not too wide). Everything else
+gets plain-language pass reasons. Zero candidates is a normal, valid answer.
+
+Prices are taken as of a moment (default: when the forecast was made), so the view is
+honest about what was buyable then, not what the price became later.
+
+Fees:
+- Kalshi taker fee: 0.07 x P x (1 - P) per contract, rounded up to the cent
+  (Kalshi's published general formula; ASSUMPTION to re-check per series).
+- Polymarket US: fee not known here -> edge shown before fees and flagged.
+"""
+from datetime import datetime
+import math
+
+KALSHI_RATE = 0.07
+MAX_GAP = 0.10
+TRIVIAL = 0.95
+
+
+def _instant(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def kalshi_fee(price, contracts=1):
+    """Fee per contract in dollars for buying `contracts` at `price`."""
+    raw = KALSHI_RATE * contracts * price * (1 - price)
+    return math.ceil(round(raw * 100, 9)) / 100 / contracts
+
+
+def latest_prices(store, game_id, as_of):
+    """Newest snapshot per instrument observed at or before `as_of`."""
+    rows = store.select("price_snapshots", {"game_id": game_id, "match_status": "matched"},
+                        order_by="observed_at", limit=1000)
+    best = {}
+    for r in rows:
+        if _instant(r["observed_at"]) <= as_of:
+            best[(r["venue"], r["instrument"])] = r
+    return list(best.values())
+
+
+def quote_for(forecast, prices, game):
+    """-> list of {venue, ask, bid, snapshot} that buy exactly this forecast's outcome."""
+    out = []
+    market, selection, line = forecast["market_type"], forecast["selection"], forecast["line"]
+    for p in prices:
+        if p["market_type"] != market:
+            continue
+        yes = (p["yes_ask"], p["yes_bid"])
+        no = (p["no_ask"], p["no_bid"])
+        side = None
+        if market == "moneyline":
+            if p["selection"] == selection:
+                side = yes
+            elif p["venue"] == "polymarket_us" and selection in (game["home_id"], game["away_id"]):
+                side = no                      # one market per game: the other team is the NO side
+        elif market == "total" and p["line"] == line:
+            side = yes if selection == "over" else no if selection == "under" else None
+        elif market == "spread" and p["selection"] == selection and p["line"] is not None \
+                and line is not None and abs(-p["line"] - line) < 1e-9:
+            side = yes                         # "team wins by more than X" == team at handicap -X
+        if side is not None:
+            out.append({"venue": p["venue"], "ask": side[0], "bid": side[1], "snapshot": p["id"],
+                        "instrument": p["instrument"]})
+    return out
+
+
+def assess(forecast, quotes, min_edge):
+    """-> dict with best quote, fee, edge, decision and reasons."""
+    reasons = []
+    if any("starters" in m for m in forecast.get("missing") or []):
+        reasons.append("starters_unconfirmed")
+    usable = [q for q in quotes if q["ask"] is not None]
+    if not quotes:
+        return {"decision": "pass", "reasons": ["no_price"] + reasons}
+    if not usable:
+        return {"decision": "pass", "reasons": ["empty_book"] + reasons}
+    scored = []
+    for q in usable:
+        fee = kalshi_fee(q["ask"]) if q["venue"] == "kalshi" else 0.0
+        scored.append({**q, "fee": fee, "fee_known": q["venue"] == "kalshi",
+                       "edge": forecast["probability"] - q["ask"] - fee})
+    best = max(scored, key=lambda q: q["edge"])
+    if best["bid"] is not None and best["ask"] - best["bid"] > MAX_GAP:
+        reasons.append("wide_spread")
+    if best["edge"] < min_edge:
+        reasons.append("edge_below_threshold")
+    if not best["fee_known"]:
+        reasons.append("fee_unknown")
+    blocking = {"wide_spread", "edge_below_threshold"}
+    decision = "value_candidate" if not (blocking & set(reasons)) else "pass"
+    return {"decision": decision, "reasons": reasons, "best": best}
+
+
+def latest_published(store, game_ids):
+    """Newest published forecast per (game, market, selection, line)."""
+    latest = {}
+    for game_id in game_ids:
+        for r in store.select("forecasts", {"game_id": game_id}, order_by="made_at", limit=1000):
+            if (r["inputs"] or {}).get("role") != "published":
+                continue
+            latest[(r["game_id"], r["market_type"], r["selection"], r["line"])] = r
+    return list(latest.values())
+
+
+def main_lines(items):
+    """'Most likely' per game: the moneyline favourite, and our side at the MAIN total line and the
+    MAIN spread (the line our own model makes closest to 50/50). Sorted most likely first."""
+    groups = {}
+    for item in items:
+        f = item["forecast"]
+        groups.setdefault((f["game_id"], f["market_type"]), []).append(item)
+    out = []
+    for (_, market), group in groups.items():
+        if market == "moneyline":
+            pick = max(group, key=lambda i: i["forecast"]["probability"])
+        else:
+            by_line = {}
+            for i in group:
+                by_line.setdefault(i["forecast"]["line"], []).append(i)
+            def balance(line):
+                return min(abs(i["forecast"]["probability"] - 0.5) for i in by_line[line])
+            main = min(by_line, key=lambda line: (balance(line), line))
+            pick = max(by_line[main], key=lambda i: i["forecast"]["probability"])
+        if pick["forecast"]["probability"] <= TRIVIAL:
+            out.append(pick)
+    out.sort(key=lambda i: -i["forecast"]["probability"])
+    return out
+
+
+def value_view(store, games, as_of=None, min_edge=0.03):
+    """-> (most_likely, candidates, passes). Each item: forecast + assessment."""
+    by_id = {g["game_id"]: g for g in games}
+    most_likely, candidates, passes = [], [], []
+    for f in latest_published(store, list(by_id)):
+        game = by_id[f["game_id"]]
+        moment = as_of or _instant(f["made_at"])
+        result = assess(f, quote_for(f, latest_prices(store, f["game_id"], moment), game), min_edge)
+        item = {"forecast": f, **result}
+        (candidates if result["decision"] == "value_candidate" else passes).append(item)
+    most_likely = main_lines(candidates + passes)
+    # Several lines of the same bet (e.g. under 224.5 / 226.5 / 228.5) are ONE idea: keep the best one,
+    # the rest are listed as passes so nothing is hidden.
+    best_per_bet = {}
+    for item in sorted(candidates, key=lambda i: -i["best"]["edge"]):
+        f = item["forecast"]
+        key = (f["game_id"], f["market_type"], f["selection"])
+        if key in best_per_bet:
+            passes.append({**item, "decision": "pass", "reasons": item["reasons"] + ["same_bet_other_line"]})
+        else:
+            best_per_bet[key] = item
+    candidates = list(best_per_bet.values())
+    return most_likely, candidates, passes

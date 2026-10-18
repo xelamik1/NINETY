@@ -280,6 +280,57 @@ def run_slate_command(ctx, args):
     return text
 
 
+@command("value-view", "Most likely outcomes vs value against today's prices (after fees). Zero picks is fine.",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+          (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"}),
+          (("--min-edge",), {"type": float, "default": 0.03, "help": "minimum edge after fees (0-0.5)"}),
+          (("--top",), {"type": int, "default": 10, "help": "rows per list"})])
+def value_view_command(ctx, args):
+    from datetime import date, datetime, timezone
+    from .eastern import today_eastern
+    from .run import value
+    from .sports.nba import slate, teams
+    day = args.date or today_eastern()
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise ValueError("--date must be YYYY-MM-DD") from None
+    if not 0 <= args.min_edge <= 0.5:
+        raise ValueError("--min-edge must be 0-0.5")
+    games = slate.pull(ctx.store, ctx.run, day, standings=False)
+    likely, picks, passes = value.value_view(ctx.store, games, as_of=datetime.now(timezone.utc), min_edge=args.min_edge)
+    by_id = {g["game_id"]: g for g in games}
+
+    def label(f):
+        g = by_id[f["game_id"]]
+        match = f"{teams.team(g['away_id']).abbrev}@{teams.team(g['home_id']).abbrev}"
+        sel = teams.team(f["selection"]).abbrev if f["selection"].startswith("nba:team:") else f["selection"]
+        line = "" if f["line"] is None else f" {f['line']:+g}" if f["market_type"] == "spread" else f" {f['line']:g}"
+        return f"{match:<9} {f['market_type']:<9} {sel}{line}"
+    out = [f"NBA {day} — MOST LIKELY (published model, trivial >95% hidden):"]
+    for item in likely[:args.top]:
+        out.append(f"  {label(item['forecast']):<34} {item['forecast']['probability']:.1%}")
+    statuses = {i["forecast"]["inputs"].get("model_status") for i in likely + picks + passes}
+    out.append(f"VALUE vs price now (edge = model − ask − fee ≥ {args.min_edge:.0%}):")
+    if statuses & {"default", None} or "champion" not in statuses:
+        out.append("  ⚠ The published model is an unproven default recipe (no champion yet). Edges below show where it")
+        out.append("    DISAGREES with the market, not proven value. Treat as research until a champion beats the market (C1/C3).")
+    if not picks:
+        out.append("  none — no forecast clears the bar. That is a valid answer.")
+    for item in picks[:args.top]:
+        b = item["best"]
+        out.append(f"  {label(item['forecast']):<34} model {item['forecast']['probability']:.1%}  ask {b['ask']:.2f} "
+                   f"({b['venue']})  fee {b['fee']:.2f}  edge {b['edge']:+.1%}"
+                   + (f"  [{', '.join(item['reasons'])}]" if item["reasons"] else ""))
+    reasons = {}
+    for item in passes:
+        for r in item["reasons"] or ["pass"]:
+            reasons[r] = reasons.get(r, 0) + 1
+    out.append("Passed: " + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
+    out.append("Research only — not betting advice. Kalshi fee = 0.07·P·(1−P) rounded up (assumption; verify per series).")
+    return "\n".join(out)
+
+
 def _fmt_metrics(name, m):
     if not m or not m.get("n"):
         return f"  {name:<26} n=0"
