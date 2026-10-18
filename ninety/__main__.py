@@ -357,6 +357,29 @@ def settle_command(ctx, args):
     return "\n".join(lines)
 
 
+@command("ai-spend", "Show this month's AI spend against the cap (no AI call).")
+def ai_spend(ctx, args):
+    from .ai.client import month_spend
+    cap = ctx.settings.ai_monthly_cap_usd
+    spent = month_spend(ctx.store)
+    state = "OFF (cap is 0)" if cap <= 0 else f"cap ${cap:.2f}, {spent / cap:.0%} used"
+    return f"AI spend this month: ${spent:.4f} ({state}). Prices in ninety/ai/client.py are conservative."
+
+
+@command("ai-check", "Make one tiny AI call to prove the key, JSON mode and spend logging work.")
+def ai_check(ctx, args):
+    from .ai.client import AIClient, month_spend
+    client = AIClient(ctx.settings, ctx.store, ctx.run)
+    result = client.complete_json(
+        [{"role": "system", "content": "Reply with a JSON object only."},
+         {"role": "user", "content": 'Return {"ok": true, "word": "ninety"}.'}],
+        role="check", max_tokens=30)
+    ok = result.content.get("ok") is True
+    return (f"{'OK' if ok else 'UNEXPECTED REPLY'}: {result.model} answered {result.content}; "
+            f"{result.tokens_in} in / {result.tokens_out} out tokens, ≈${result.cost_usd:.6f}. "
+            f"Month spend now ${month_spend(ctx.store):.4f} of ${ctx.settings.ai_monthly_cap_usd:.2f}.")
+
+
 def _fmt_metrics(name, m):
     if not m or not m.get("n"):
         return f"  {name:<26} n=0"
