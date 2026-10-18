@@ -59,13 +59,22 @@ def recent_runs(ctx, args):
 
 
 @command("load-teams", "Load a league's teams and their venue codes into the brain (safe to re-run).",
-         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league to load"})])
+         [(("--league",), {"default": "NBA", "choices": ["NBA", "SOCCER"],
+                           "help": "NBA, or SOCCER = all clubs of our six competitions"})])
 def load_teams(ctx, args):
-    from .sports.nba import teams as nba_teams
-    if ctx.store.get("leagues", {"league_id": nba_teams.LEAGUE_ID}) is None:
-        raise StoreError(f"league {nba_teams.LEAGUE_ID} is missing from the brain")
-    rows = nba_teams.store_rows()
-    ctx.run.count("teams", ctx.store.upsert("teams", rows))
+    if args.league == "SOCCER":
+        from .sports.soccer import clubs
+        rows = clubs.store_rows()
+        for league in sorted({r["league_id"] for r in rows}):
+            if ctx.store.get("leagues", {"league_id": league}) is None:
+                raise StoreError(f"league {league} is missing from the brain")
+    else:
+        from .sports.nba import teams as nba_teams
+        if ctx.store.get("leagues", {"league_id": nba_teams.LEAGUE_ID}) is None:
+            raise StoreError(f"league {nba_teams.LEAGUE_ID} is missing from the brain")
+        rows = nba_teams.store_rows()
+    written = sum(ctx.store.upsert("teams", rows[i:i + 400]) for i in range(0, len(rows), 400))
+    ctx.run.count("teams", written)
     return f"OK: {len(rows)} {args.league} teams loaded"
 
 
