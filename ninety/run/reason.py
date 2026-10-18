@@ -1,0 +1,99 @@
+"""Pick reasoner (R2) at freeze time (roadmap P6.5).
+
+For each NEW main-line forecast (moneyline favourite, main total, main spread) we build a
+small data packet, assemble the layered prompt, ask the AI for an explanation, and VALIDATE it.
+The explanation is frozen inside the forecast row, so it shows what was said BEFORE the game.
+
+Whenever the AI can't be used (cap 0 / kill switch / over budget / error) or its output fails
+validation, the deterministic template is stored instead, with the reason. The numbers are
+never affected: they were computed before this step and the AI only sees them.
+"""
+from ..ai import assemble
+from ..ai.client import AIClient, AIError
+from ..ai.validate import band_word, template_reasoning, validate
+from ..sports.nba import teams
+from . import value
+
+MAX_TOKENS = 700
+
+
+def _name(team_or_side):
+    t = teams.team(team_or_side)
+    return t.name if t else team_or_side
+
+
+def metrics_for(row, game, dist, win, packet, price):
+    m = {"p_selection": {"value": row["probability"], "kind": "probability"},
+         "p_home_win": {"value": dist["p_home"], "kind": "probability"},
+         "elo_p_home_shadow": {"value": win.home, "kind": "probability"},
+         "exp_total": {"value": dist["total"], "kind": "points"},
+         "exp_margin_home": {"value": dist["margin"], "kind": "points"},
+         "total_sd": {"value": dist["total_sd"], "kind": "points"},
+         "margin_sd": {"value": dist["margin_sd"], "kind": "points"}}
+    if row["line"] is not None:
+        m["line"] = {"value": row["line"], "kind": "points"}
+    for side in ("home", "away"):
+        rest = packet["rest_days"].get(game[f"{side}_id"])
+        if rest is not None:
+            m[f"rest_days_{side}"] = {"value": rest, "kind": "count"}
+    if price and price.get("best"):
+        best = price["best"]
+        m["ask"] = {"value": best["ask"], "kind": "price"}
+        m["fee"] = {"value": best["fee"], "kind": "price"}
+        m["edge"] = {"value": best["edge"], "kind": "probability"}
+    return m
+
+
+def ai_packet(store, row, game, metrics, packet, price):
+    player_ids = sorted({i["player_id"] for t in packet["availability"].values() for i in t["injuries"]}
+                        | {p for t in packet["availability"].values() for p in t["starters"]})
+    names = {pid: r["name"] for pid, r in store.get_many("players", player_ids).items()} if player_ids else {}
+    availability = {}
+    for team_id, info in packet["availability"].items():
+        availability[_name(team_id)] = {
+            "starters_status": info["starters_kind"] or "unknown",
+            "starters": [names.get(p, p) for p in info["starters"]],
+            "injury_list": [{"player": names.get(i["player_id"], i["player_id"]), "status": i["status"]}
+                            for i in info["injuries"]]}
+    selection = _name(row["selection"]) if row["selection"].startswith("nba:team:") else row["selection"]
+    return {"game": f"{_name(game['away_id'])} at {_name(game['home_id'])}",
+            "forecast": {"market": row["market_type"], "selection": selection, "line_metric": "line" if row["line"] is not None else None,
+                         "probability_metric": "p_selection", "horizon": row["horizon"],
+                         "model_version": row["model_version"]},
+            "metrics": metrics, "availability": availability, "missing": row["missing"],
+            "price_view": {"decision": price["decision"], "pass_reasons": price["reasons"]} if price else
+                          {"decision": "no price checked", "pass_reasons": []},
+            "confidence_word": band_word(row["probability"])}, list(names.values())
+
+
+def explain(store, run, settings, row, game, dist, win, packet, now, client=None):
+    """-> fields to put into the forecast row before it is frozen."""
+    prices = value.latest_prices(store, game["game_id"], now)
+    price = value.assess(row, value.quote_for(row, prices, game), 0.03) if prices else None
+    metrics = metrics_for(row, game, dist, win, packet, price)
+    data, player_names = ai_packet(store, row, game, metrics, packet, price)
+    names = [_name(game["home_id"]), _name(game["away_id"])] + player_names
+    lessons = assemble.lessons_for(store, game["league_id"], row["market_type"], [game["home_id"], game["away_id"]])
+    assembled = assemble.assemble("reasoner", "nba", row["market_type"], data, lessons)
+    assemble.register(store, assembled)
+    source, errors, output, model = "template", [], None, None
+    try:
+        if client is None:
+            from ..settings import Settings
+            client = AIClient(settings or Settings(), store, run)      # no settings = AI off (cap 0)
+        result = client.complete_json(assemble.messages(assembled), role="reasoner", max_tokens=MAX_TOKENS,
+                                      prompt_hash=assembled["prompt_hash"])
+        model = result.model
+        errors = validate("reasoner", result.content, metrics, names, row["probability"])
+        if not errors:
+            source, output = "ai", result.content
+    except AIError as exc:
+        errors = [str(exc)[:200]]
+    if output is None:
+        output = template_reasoning(data["forecast"]["selection"], row["probability"], metrics, row["missing"])
+        run.count("explanations_template", 1)
+    else:
+        run.count("explanations_ai", 1)
+    return {"reasoning": output["summary"],
+            "reasoning_json": {"source": source, "errors": errors, "output": output, "lessons": [l["lesson_id"] for l in lessons]},
+            "prompt_hash": assembled["prompt_hash"], "ai_model": model}

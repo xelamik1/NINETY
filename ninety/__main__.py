@@ -259,7 +259,8 @@ def watch_lineups(ctx, args, sleep=None, clock=None, fetch=None):
 
 @command("run-slate", "Freeze pregame forecasts for a day's games (moneyline, totals, spreads; never overwritten).",
          [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
-          (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"})])
+          (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"}),
+          (("--no-explain",), {"action": "store_true", "help": "skip AI/template explanations"})])
 def run_slate_command(ctx, args):
     from datetime import date
     from .eastern import today_eastern
@@ -269,12 +270,13 @@ def run_slate_command(ctx, args):
         date.fromisoformat(day)
     except ValueError:
         raise ValueError("--date must be YYYY-MM-DD") from None
-    rows, refused = forecast.run_slate(ctx.store, ctx.run, day)
+    rows, refused = forecast.run_slate(ctx.store, ctx.run, day, settings=ctx.settings, explain=not args.no_explain)
     c = ctx.run.counts
     text = (f"NBA {day}: {c.get('games_forecast', 0)} games forecast, {c.get('forecasts_new', 0)} new rows "
             f"({c.get('forecasts_unchanged', 0)} unchanged), {c.get('not_pregame', 0)} refused (already started).\n"
             + forecast.describe(rows, refused)
-            + "\nPublished = one score grid (totals model). Elo = shadow (graded, not shown). Probabilities come only from models.")
+            + "\nPublished = one score grid (totals model). Elo = shadow (graded, not shown). Probabilities come only from models."
+            + f"\nExplanations: {c.get('explanations_ai', 0)} by AI (validated), {c.get('explanations_template', 0)} template.")
     if ctx.run.errors:
         text += "\nProblems:\n" + "\n".join("  - " + e for e in ctx.run.errors[:20])
     return text

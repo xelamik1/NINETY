@@ -93,8 +93,9 @@ def _row(game, packet, chosen, role, horizon, market_type, selection, line, prob
             "cutoff_at": packet["cutoff"], "made_at": now.isoformat(), "scheduled_at": game["scheduled_at"]}
 
 
-def forecast_game(store, game, now, run_id, observations=None, log_rows=None):
-    """-> list of forecast rows for one game (not yet stored)."""
+def forecast_game(store, game, now, run_id, observations=None, log_rows=None, context=None):
+    """-> list of forecast rows for one game (not yet stored). `context` (dict) receives the packet
+    and model outputs so the reasoner can explain them."""
     packet = game_packet(store, game, now, observations=observations, log_rows=log_rows)
     horizon = horizon_for(_instant(game["scheduled_at"]) - now)
     dist, totals_choice = plugins.predict(store, "totals", packet)
@@ -108,6 +109,10 @@ def forecast_game(store, game, now, run_id, observations=None, log_rows=None):
     rows = []
     add = lambda *a: rows.append(_row(game, packet, *a, now, run_id))
     p_home = grid.p_home_win()
+    if context is not None:
+        context.update({"packet": packet, "win": win,
+                        "dist": {"p_home": p_home, "total": dist.total, "margin": dist.margin,
+                                 "total_sd": dist.total_sd, "margin_sd": dist.margin_sd}})
     add(totals_choice, "published", horizon, "moneyline", game["home_id"], None, p_home, None, summary)
     add(totals_choice, "published", horizon, "moneyline", game["away_id"], None, 1 - p_home, None, summary)
     add(elo_choice, "shadow", horizon, "moneyline", game["home_id"], None, win.home, None, None)
@@ -128,8 +133,9 @@ def forecast_game(store, game, now, run_id, observations=None, log_rows=None):
     return rows
 
 
-def run_slate(store, run, day, now=None, fetch=None):
-    """Forecast every scheduled game on `day`. Returns (stored rows, refused games)."""
+def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True, ai_client=None):
+    """Forecast every scheduled game on `day`. Returns (stored rows, refused games).
+    explain: new main-line rows get a validated AI explanation (or the template) frozen with them."""
     now = now or datetime.now(timezone.utc)
     games = slate.pull(store, run, day, now=now, standings=False, **({"fetch": fetch} if fetch else {}))
     observations = store.select_all("games", {"league_id": "NBA"}, order_by="observed_at")
@@ -140,8 +146,9 @@ def run_slate(store, run, day, now=None, fetch=None):
             refused.append(game)
             run.count("not_pregame", 1)
             continue
+        context = {}
         try:
-            rows = forecast_game(store, game, now, run.run_id, observations, log_rows)
+            rows = forecast_game(store, game, now, run.run_id, observations, log_rows, context)
         except ValueError as exc:
             run.error(f"{game['game_id']}: not forecast ({exc})")
             continue
@@ -149,6 +156,13 @@ def run_slate(store, run, day, now=None, fetch=None):
         # original row and its original made_at; never rewrite it.
         known = store.get_many("forecasts", [r["forecast_id"] for r in rows])
         fresh = [r for r in rows if r["forecast_id"] not in known]
+        if explain and fresh:
+            from . import reason, value
+            published = [{"forecast": r} for r in fresh if r["inputs"]["role"] == "published"]
+            for item in value.main_lines(published):
+                item["forecast"].update(reason.explain(store, run, settings, item["forecast"], game,
+                                                       context["dist"], context["win"], context["packet"], now,
+                                                       client=ai_client))
         new = store.insert("forecasts", fresh) if fresh else 0
         run.count("forecasts_new", new)
         run.count("forecasts_unchanged", len(rows) - new)
