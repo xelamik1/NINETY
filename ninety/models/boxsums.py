@@ -9,10 +9,17 @@ back to something it knows (points), not pretend the missing stats were 0.
 NEEDED = ("pts", "fga", "fta", "oreb", "tov")
 
 
-def team_boxes(store, league_id="NBA"):
-    """-> {(game_id, team_id): {"pts", "fga", "fta", "oreb", "tov", "possessions"} or None}"""
+def team_boxes(store, league_id="NBA", rows=None, cutoff=None):
+    """-> {(game_id, team_id): {"pts", "fga", "fta", "oreb", "tov", "possessions"} or None}
+
+    rows: player_game_logs already loaded (reuse for a whole slate); cutoff: ignore lines
+    observed after it, so a forecast never sees a box score (or correction) from later."""
+    from datetime import datetime
+    rows = rows if rows is not None else store.select_all("player_game_logs", order_by="observed_at")
     latest = {}
-    for row in store.select_all("player_game_logs", order_by="observed_at"):
+    for row in sorted(rows, key=lambda r: r["observed_at"]):
+        if cutoff is not None and datetime.fromisoformat(row["observed_at"].replace("Z", "+00:00")) > cutoff:
+            continue
         latest[(row["game_id"], row["player_id"])] = row          # newest observation wins
     boxes, broken = {}, set()
     for (game_id, _), row in latest.items():
