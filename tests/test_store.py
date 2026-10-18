@@ -14,12 +14,32 @@ URL = "https://example123.supabase.co"
 KEY = "sb_secret_" + "x" * 30
 
 
+def _in_values(rule):
+    """in.("a","b\\"c") -> {'a', 'b"c'} (PostgREST double-quoted list)."""
+    inner, values, current, quoted, escape = rule[4:-1], [], "", False, False
+    for ch in inner:
+        if escape:
+            current, escape = current + ch, False
+        elif ch == "\\":
+            escape = True
+        elif ch == '"':
+            quoted = not quoted
+        elif ch == "," and not quoted:
+            values.append(current)
+            current = ""
+        else:
+            current += ch
+    values.append(current)
+    return set(values)
+
+
 class FakePostgrest:
     """Tiny in-memory PostgREST: eq/is.null filters, order, limit, upsert, patch."""
 
     def __init__(self):
         self.rows = {}
         self.calls = []
+        self.posts = []
 
     def __call__(self, method, url, headers, body=None):
         self.calls.append((method, url, dict(headers)))
@@ -35,6 +55,9 @@ class FakePostgrest:
                 if rule == "is.null":
                     if row.get(column) is not None:
                         return False
+                elif rule.startswith("in.("):
+                    if str(row.get(column)) not in _in_values(rule):
+                        return False
                 elif str(row.get(column)).lower() != rule[3:].lower() and json.dumps(row.get(column), separators=(",", ":"), sort_keys=True) != rule[3:]:
                     return False
             return True
@@ -48,14 +71,20 @@ class FakePostgrest:
             return 200, json.dumps(found[start:start + int(query.get("limit", 1000))]).encode()
         row = json.loads(body) if body else {}
         if method == "POST":
+            batch = row if isinstance(row, list) else [row]
+            self.posts.append(len(batch))
+            if isinstance(row, list) and len({tuple(sorted(r)) for r in batch}) > 1:
+                return 400, b'{"message":"All object keys must match"}'
             keys = tables()[table].primary_key
-            existing = [r for r in data if all(r.get(k) == row.get(k) for k in keys)]
-            if existing:
-                if "merge-duplicates" in headers.get("Prefer", ""):
-                    existing[0].update(row)
-                    return 201, b""
-                return 409, b'{"message":"duplicate key value violates unique constraint"}'
-            data.append(row)
+            merge = "merge-duplicates" in headers.get("Prefer", "")
+            if not merge and any(all(r.get(k) == item.get(k) for k in keys) for item in batch for r in data):
+                return 409, b'{"message":"duplicate key value violates unique constraint"}'   # whole batch refused
+            for item in batch:
+                existing = [r for r in data if all(r.get(k) == item.get(k) for k in keys)]
+                if existing:
+                    existing[0].update(item)
+                else:
+                    data.append(item)
             return 201, b""
         if method == "PATCH":
             for r in data:
@@ -142,6 +171,32 @@ class StoreContract:
             self.store.select("not_a_table")
 
 
+class BatchContract:
+    def test_batch_insert_rules(self):
+        rows = [game(id=f"b{i}", game_id=f"espn:nba:game:{i}") for i in range(250)]
+        self.assertEqual(self.store.insert("games", rows), 250)
+        self.assertEqual(self.store.insert("games", rows), 0)                    # identical re-insert: no-op
+        self.assertEqual(self.store.insert("games", rows + [game(id="b999")]), 1)
+        with self.assertRaises(StoreError):                                       # different row, same key
+            self.store.insert("games", [game(id="b3", status="final")])
+        with self.assertRaises(StoreError):                                       # conflict inside one batch
+            self.store.insert("games", [game(id="x1"), game(id="x1", status="final")])
+        self.assertEqual(self.store.insert("games", [game(id="x2"), game(id="x2")]), 1)
+
+    def test_get_many_and_odd_characters(self):
+        ids = ['plain', 'with,comma', 'with"quote', 'with(paren)', 'colon:dot.']
+        self.store.insert("games", [game(id=i, game_id="g-" + i) for i in ids])
+        found = self.store.get_many("games", ids + ["missing"])
+        self.assertEqual(sorted(found), sorted(ids))
+
+    def test_batch_upsert(self):
+        rows = [{"team_id": f"nba:team:T{i}", "league_id": "NBA", "name": f"T{i}"} for i in range(40)]
+        self.assertEqual(self.store.upsert("teams", rows), 40)
+        rows[0]["name"] = "renamed"
+        self.store.upsert("teams", rows)
+        self.assertEqual(self.store.get("teams", {"team_id": "nba:team:T0"})["name"], "renamed")
+
+
 class PagingContract:
     def test_select_all_pages_without_gaps_or_overlap(self):
         rows = [{**game(), "id": f"g{i:03d}", "game_id": f"espn:nba:game:{i}",
@@ -158,7 +213,7 @@ class PagingContract:
             self.store.select_all("games", order_by="nope")
 
 
-class LocalStoreTest(StoreContract, PagingContract, unittest.TestCase):
+class LocalStoreTest(StoreContract, PagingContract, BatchContract, unittest.TestCase):
     def make(self):
         return LocalStore()
 
@@ -171,10 +226,17 @@ class LocalStoreTest(StoreContract, PagingContract, unittest.TestCase):
             self.store.db.execute("UPDATE games SET status='final'")
 
 
-class SupabaseStoreTest(StoreContract, PagingContract, unittest.TestCase):
+class SupabaseStoreTest(StoreContract, PagingContract, BatchContract, unittest.TestCase):
     def make(self):
         self.fake = FakePostgrest()
         return SupabaseStore(URL, KEY, transport=self.fake)
+
+    def test_batches_use_few_requests(self):
+        rows = [game(id=f"q{i}", game_id=f"espn:nba:game:{i}") for i in range(250)]
+        before = len(self.fake.calls)
+        self.store.insert("games", rows)
+        self.assertLessEqual(len(self.fake.calls) - before, 4)    # 3 existence reads (100 each) + 1 write
+        self.assertEqual(self.fake.posts[-1], 250)
 
     def test_key_sent_as_header_never_in_url_or_errors(self):
         self.store.insert("games", game())

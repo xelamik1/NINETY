@@ -149,14 +149,14 @@ def record_rows(body, espn_year, observed_at):
 
 
 def _insert_changed(store, table, rows, key_fields, fields):
-    new = unchanged = 0
+    """Append rows whose content changed since the latest stored observation (one batch write)."""
+    fresh = []
     for row in rows:
         latest = store.latest(table, {k: row[k] for k in key_fields})
-        if latest is not None and _same(latest, row, fields):
-            unchanged += 1
-            continue
-        new += store.insert(table, row)
-    return new, unchanged
+        if latest is None or not _same(latest, row, fields):
+            fresh.append(row)
+    new = store.insert(table, fresh) if fresh else 0
+    return new, len(rows) - len(fresh)
 
 
 def pull(store, run, day, fetch=providers.fetch_json, now=None, standings=True, load_teams=True):

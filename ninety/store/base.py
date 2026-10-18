@@ -17,6 +17,7 @@ import math
 from .schema import table
 
 MAX_ROWS_PER_CALL = 500
+GET_CHUNK = 100          # keys per existence read (keeps URLs short)
 
 
 class StoreError(ValueError):
@@ -96,7 +97,12 @@ class Store:
         """Release resources (no-op for HTTP backends)."""
 
     def insert(self, table_name, rows):
-        """Insert one row or a list. Returns the number of rows newly written."""
+        """Insert one row or a list. Returns the number of rows newly written.
+
+        Rows are checked in batches: one read finds which keys already exist, one write
+        adds the new rows. The rules are the same as row-by-row: an identical re-insert is
+        a no-op, a different row under an existing key is an error.
+        """
         rows = [rows] if isinstance(rows, dict) else list(rows)
         if not rows:
             return 0
@@ -105,20 +111,53 @@ class Store:
         spec = None
         for row in rows:
             spec = validate_row(table_name, row)
-        written = 0
+        keyed = {}
         for row in rows:
-            key = {c: row[c] for c in spec.primary_key}
-            existing = self._get(table_name, key)
-            if existing is not None:
+            key = tuple(row[c] for c in spec.primary_key)
+            if key in keyed:
+                if not self._same(spec, keyed[key], row):
+                    raise StoreError(f"{table_name}: two different rows in one batch use key {key}")
+                continue
+            keyed[key] = row
+        existing = self._existing(table_name, spec, list(keyed))
+        new_rows = []
+        for key, row in keyed.items():
+            old = existing.get(key)
+            if old is not None:
                 if spec.rule == "mutable":
                     raise StoreError(f"{table_name} row exists; use upsert for reference data")
-                if not self._same(spec, existing, row):
+                if not self._same(spec, old, row):
                     raise StoreError(f"{table_name} is {spec.rule.replace('_', '-')}: a different row "
-                                     f"already uses key {key}")
+                                     f"already uses key {dict(zip(spec.primary_key, key))}")
                 continue
-            self._insert(table_name, row)
-            written += 1
-        return written
+            new_rows.append(row)
+        if new_rows:
+            self._insert_many(table_name, new_rows)
+        return len(new_rows)
+
+    def _existing(self, table_name, spec, keys):
+        """key tuple -> stored row, for the keys that exist."""
+        found = {}
+        if len(spec.primary_key) == 1:
+            column = spec.primary_key[0]
+            values = [k[0] for k in keys]
+            for i in range(0, len(values), GET_CHUNK):
+                for row in self._get_many(table_name, column, values[i:i + GET_CHUNK]):
+                    found[(row[column],)] = row
+        else:
+            for key in keys:
+                row = self._get(table_name, dict(zip(spec.primary_key, key)))
+                if row is not None:
+                    found[key] = row
+        return found
+
+    def get_many(self, table_name, values):
+        """Rows for many primary-key values (single-column keys only) -> {value: row}."""
+        spec = table(table_name)
+        if len(spec.primary_key) != 1:
+            raise StoreError(f"{table_name} has a multi-column key")
+        found = self._existing(table_name, spec, [(v,) for v in dict.fromkeys(values)])
+        return {k[0]: row for k, row in found.items()}
 
     def upsert(self, table_name, rows):
         """Reference data only (leagues, teams, players)."""
@@ -129,8 +168,8 @@ class Store:
             spec = validate_row(table_name, row)
             if spec.rule != "mutable":
                 raise StoreError(f"{table_name} cannot be upserted ({spec.rule})")
-        for row in rows:
-            self._upsert(table_name, row)
+        if rows:
+            self._upsert_many(table_name, rows)
         return len(rows)
 
     def update(self, table_name, key, changes):
@@ -214,6 +253,18 @@ class Store:
 
     def _insert(self, table_name, row):
         raise NotImplementedError
+
+    # Batch primitives. Defaults fall back to one call per row; backends override them.
+    def _get_many(self, table_name, column, values):
+        return [r for r in (self._get(table_name, {column: v}) for v in values) if r is not None]
+
+    def _insert_many(self, table_name, rows):
+        for row in rows:
+            self._insert(table_name, row)
+
+    def _upsert_many(self, table_name, rows):
+        for row in rows:
+            self._upsert(table_name, row)
 
     def _upsert(self, table_name, row):
         raise NotImplementedError

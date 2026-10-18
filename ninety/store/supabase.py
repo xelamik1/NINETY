@@ -101,6 +101,30 @@ class SupabaseStore(Store):
     def _insert(self, table_name, row):
         self._call("POST", table_name, body=row, prefer="return=minimal")
 
+    def _get_many(self, table_name, column, values):
+        if not values:
+            return []
+        quoted = ",".join('"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"' for v in values)
+        return self._call("GET", table_name, {column: f"in.({quoted})", "limit": str(len(values))}) or []
+
+    @staticmethod
+    def _by_columns(rows):
+        """PostgREST bulk writes need every object in one request to have the same keys."""
+        groups = {}
+        for row in rows:
+            groups.setdefault(tuple(sorted(row)), []).append(row)
+        return groups.values()
+
+    def _insert_many(self, table_name, rows):
+        for group in self._by_columns(rows):
+            self._call("POST", table_name, body=group, prefer="return=minimal")
+
+    def _upsert_many(self, table_name, rows):
+        spec = tables()[table_name]
+        for group in self._by_columns(rows):
+            self._call("POST", table_name, {"on_conflict": ",".join(spec.primary_key)}, body=group,
+                       prefer="resolution=merge-duplicates,return=minimal")
+
     def _upsert(self, table_name, row):
         spec = tables()[table_name]
         self._call("POST", table_name, {"on_conflict": ",".join(spec.primary_key)}, body=row,

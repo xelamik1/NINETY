@@ -85,17 +85,26 @@ def _instant(value):
 
 
 def _upsert_players(store, players, cache=None):
-    """`cache` (player_id -> last stored row) saves one database read per player in long backfills."""
+    """Write changed players in one batch. `cache` (player_id -> last stored row) avoids re-reading
+    players already seen in this run; unknown ones are read in one batch."""
     cache = {} if cache is None else cache
+    missing = [p["player_id"] for p in players if p["player_id"] not in cache]
+    if missing:
+        cache.update(store.get_many("players", missing))
+    changed = []
     for row in players:
-        existing = cache.get(row["player_id"]) or store.get("players", {"player_id": row["player_id"]})
-        if existing and existing.get("last_seen_at") and _instant(existing["last_seen_at"]) > _instant(row["last_seen_at"]):
-            row = {**row, "last_team_id": existing["last_team_id"], "last_seen_at": existing["last_seen_at"]}
-        if existing and existing.get("last_seen_at")                 and all(existing.get(k) == row[k] for k in row if k != "last_seen_at")                 and _instant(existing["last_seen_at"]) == _instant(row["last_seen_at"]):
-            cache[row["player_id"]] = existing
-            continue
-        store.upsert("players", row)
-        cache[row["player_id"]] = row
+        existing = cache.get(row["player_id"])
+        seen = existing.get("last_seen_at") if existing else None
+        if seen and _instant(seen) > _instant(row["last_seen_at"]):
+            row = {**row, "last_team_id": existing["last_team_id"], "last_seen_at": seen}
+        unchanged = (existing is not None and seen is not None
+                     and all(existing.get(k) == row[k] for k in row if k != "last_seen_at")
+                     and _instant(seen) == _instant(row["last_seen_at"]))
+        if not unchanged:
+            changed.append(row)
+        cache[row["player_id"]] = row if not unchanged else existing
+    if changed:
+        store.upsert("players", changed)
 
 
 def _latest_logs(store, game_id):
@@ -109,14 +118,11 @@ def store_game(store, players, logs, cache=None):
     """Write players + changed logs. Returns (new, unchanged)."""
     _upsert_players(store, players, cache)
     latest = _latest_logs(store, logs[0]["game_id"]) if logs else {}
-    new = unchanged = 0
-    for row in logs:
-        old = latest.get(row["player_id"])
-        if old is not None and all(old.get(f) == row[f] for f in LOG_FIELDS):
-            unchanged += 1
-            continue
-        new += store.insert("player_game_logs", row)
-    return new, unchanged
+    fresh = [row for row in logs
+             if not (latest.get(row["player_id"]) is not None
+                     and all(latest[row["player_id"]].get(f) == row[f] for f in LOG_FIELDS))]
+    new = store.insert("player_game_logs", fresh) if fresh else 0
+    return new, len(logs) - len(fresh)
 
 
 def pull(store, run, games, fetch=providers.fetch_json, now=None, cache=None):

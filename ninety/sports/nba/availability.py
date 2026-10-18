@@ -111,9 +111,11 @@ def parse_injuries(body, observed_at):
 def _ensure_players(store, players):
     """Injury feeds may name players we have never seen in a box score. Create them; never
     move an existing player's team from a news feed (box scores own that)."""
-    for row in players:
-        if store.get("players", {"player_id": row["player_id"]}) is None:
-            store.upsert("players", row)
+    unique = list({row["player_id"]: row for row in players}.values())
+    known = store.get_many("players", [row["player_id"] for row in unique])
+    new = [row for row in unique if row["player_id"] not in known]
+    for i in range(0, len(new), 400):
+        store.upsert("players", new[i:i + 400])
 
 
 def parse_lineup(body, game, observed_at):
