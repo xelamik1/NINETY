@@ -56,8 +56,8 @@ def result_row(game, observed_at):
             "observed_at": observed_at}
 
 
-def grade(forecast, result, game):
-    """-> (outcome, probability of that outcome)."""
+def grade(forecast, result, game, player_stat=None):
+    """-> (outcome, probability of that outcome). player_stat: {player_id: value | "dnp" | "unresolved"}."""
     if result["status"] in VOID:
         return "void", None
     hs, as_ = result["home_score"], result["away_score"]
@@ -72,6 +72,16 @@ def grade(forecast, result, game):
             return "push", push_p
         hit = total > line if sel == "over" else total < line
         return ("win", p) if hit else ("loss", max(0.0, 1 - p - push_p))
+    if market.startswith("player_"):
+        stat = player_stat.get(forecast["player_id"]) if player_stat else None
+        if stat is None or stat == "unresolved":
+            return "unresolved", None
+        if stat == "dnp":
+            return "void", None
+        if stat == line:
+            return "push", push_p
+        hit = stat > line if sel == "over" else stat < line
+        return ("win", p) if hit else ("loss", max(0.0, 1 - p - push_p))
     if market == "spread":
         margin = (hs - as_) if sel == game["home_id"] else (as_ - hs)
         value = margin + line
@@ -83,7 +93,7 @@ def grade(forecast, result, game):
 
 def z_score(forecast, result, game):
     d = forecast.get("distribution") or {}
-    if not d or result["status"] != "final":
+    if not d or result["status"] != "final" or forecast["market_type"] not in ("total", "spread", "moneyline"):
         return None
     hs, as_ = result["home_score"], result["away_score"]
     if forecast["market_type"] == "total":
@@ -92,6 +102,28 @@ def z_score(forecast, result, game):
     if forecast["market_type"] in ("spread", "moneyline"):
         return (margin - expected) / d["margin_sd"]
     return None
+
+
+PROP_STATS = {"player_points": ("pts",), "player_rebounds": ("reb",), "player_assists": ("ast",),
+              "player_threes": ("fg3m",), "player_pra": ("pts", "reb", "ast")}
+
+
+def player_lines(store, game_id):
+    """{player_id: latest box-score row} for one game."""
+    latest = {}
+    for r in store.select("player_game_logs", {"game_id": game_id}, order_by="observed_at", limit=1000):
+        latest[r["player_id"]] = r
+    return latest
+
+
+def prop_value(lines, forecast):
+    row = lines.get(forecast["player_id"])
+    if row is None:
+        return "unresolved"
+    if row["did_not_play"]:
+        return "dnp"
+    parts = [(row["stats"] or {}).get(k) for k in PROP_STATS[forecast["market_type"]]]
+    return "unresolved" if any(v is None for v in parts) else sum(parts)
 
 
 def starters_at_tip(store, game):
@@ -107,7 +139,7 @@ def starters_at_tip(store, game):
     return out
 
 
-def classify(forecast, result, outcome, p_outcome, z, at_tip, corrected):
+def classify(forecast, result, outcome, p_outcome, z, at_tip, corrected, minutes=None):
     if outcome == "void" or corrected:
         return "settlement"
     missing = " ".join(forecast.get("missing") or [])
@@ -117,6 +149,10 @@ def classify(forecast, result, outcome, p_outcome, z, at_tip, corrected):
     for team_id, starters in at_tip.items():
         if sorted((seen.get(team_id) or {}).get("starters") or []) != starters:
             return "late_info"
+    inputs = forecast.get("inputs") or {}
+    if minutes is not None and inputs.get("minutes_mean") is not None and inputs.get("minutes_sd"):
+        if abs(minutes - inputs["minutes_mean"]) > Z_LIMIT * inputs["minutes_sd"]:
+            return "opportunity"             # minutes far outside what the forecast expected
     if z is not None:
         return "rate_model" if abs(z) > Z_LIMIT else "variance"
     if p_outcome is not None and p_outcome < SURPRISE:
@@ -124,8 +160,17 @@ def classify(forecast, result, outcome, p_outcome, z, at_tip, corrected):
     return "variance"
 
 
-def review_row(forecast, result, game, at_tip, corrected):
-    outcome, p_outcome = grade(forecast, result, game)
+def review_row(forecast, result, game, at_tip, corrected, lines=None):
+    player_stat, minutes = None, None
+    if forecast["market_type"].startswith("player_"):
+        player_stat = {forecast["player_id"]: prop_value(lines or {}, forecast)}
+        row = (lines or {}).get(forecast["player_id"])
+        if row and not row["did_not_play"] and row["minutes_seconds"] is not None:
+            minutes = row["minutes_seconds"] / 60
+        at_tip = {}                               # starters checks apply to team markets
+    outcome, p_outcome = grade(forecast, result, game, player_stat)
+    if outcome == "unresolved":
+        return None
     scored = outcome in ("win", "loss") and p_outcome is not None
     y = 1.0 if outcome == "win" else 0.0
     z = z_score(forecast, result, game)
@@ -137,7 +182,7 @@ def review_row(forecast, result, game, at_tip, corrected):
             "log_loss": round(-math.log(min(max(p_outcome, 1e-12), 1.0)), 6) if scored else None,
             "brier": round((forecast["probability"] - y) ** 2, 6) if scored else None,
             "crps": None,
-            "error_class": classify(forecast, result, outcome, p_outcome, z, at_tip, corrected),
+            "error_class": classify(forecast, result, outcome, p_outcome, z, at_tip, corrected, minutes),
             "metrics": metrics, "reviewer_version": REVIEWER}
 
 
@@ -146,11 +191,13 @@ def settle_game(store, game, now):
     result = result_row(game, now.isoformat())
     if result is None:
         return None, []
-    forecasts = store.select("forecasts", {"game_id": game["game_id"]}, order_by="made_at", limit=1000)
+    forecasts = store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at")
     earlier = store.select("results", {"game_id": game["game_id"]}, limit=50)
     corrected = any(r["revision"] != result["revision"] for r in earlier)
     at_tip = starters_at_tip(store, game)
-    return result, [review_row(f, result, game, at_tip, corrected) for f in forecasts]
+    lines = player_lines(store, game["game_id"]) if any(f["market_type"].startswith("player_") for f in forecasts) else {}
+    rows = [review_row(f, result, game, at_tip, corrected, lines) for f in forecasts]
+    return result, [r for r in rows if r is not None]
 
 
 def settle(store, run, day, now=None, fetch=None):

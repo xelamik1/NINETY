@@ -130,6 +130,57 @@ def forecast_game(store, game, now, run_id, observations=None, log_rows=None, co
         side = "home" if team_id == game["home_id"] else "away"
         cover, _, push = grid.spread(side, handicap)
         add(totals_choice, "published", horizon, "spread", team_id, handicap, cover, push, summary)
+    rows.extend(prop_rows(store, game, packet, horizon, now, run_id))
+    return rows
+
+
+def compact_pmf(pmf, stat, floor=1e-6):
+    """Store a count distribution small: skip the near-zero tails, 5 decimals.
+    P(stat = start + i) = probs[i]; anything outside is below `floor`."""
+    first = next((k for k, p in enumerate(pmf) if p >= floor), 0)
+    last = max((k for k, p in enumerate(pmf) if p >= floor), default=first)
+    return {"start": first, "probs": [round(p, 5) for p in pmf[first:last + 1]], "stat": stat,
+            "conditional_on_playing": True}
+
+
+PROP_MARKETS = {"pts": "player_points", "reb": "player_rebounds", "ast": "player_assists",
+                "fg3m": "player_threes", "pra": "player_pra"}
+
+
+def prop_rows(store, game, packet, horizon, now, run_id):
+    """One row per player x stat: the full count distribution, probability = over at the main line.
+    Any other line is read from the stored pmf (one row per line would overflow the free tier)."""
+    from ..models.props import main_line
+    chosen = plugins.resolve(store, "props_baseline", game["league_id"])
+    ensure_registered(store, chosen, game["league_id"])
+    rows = []
+    for team_id, players in packet["players"].items():
+        for player_id in sorted(players):
+            history = players[player_id]
+            fingerprint = _hash([(r["game_id"], r["minutes"], r["stats"]) for r in history])[:16]
+            for stat, market in PROP_MARKETS.items():
+                dist, info = chosen["plugin"].predict(packet, chosen["params"], chosen["version_id"],
+                                                      team_id=team_id, player_id=player_id, stat=stat)
+                if dist is None:
+                    continue
+                line = main_line(dist)
+                inputs = {"role": "published", "model_version": chosen["version_id"], "model_status": chosen["status"],
+                          "cutoff": packet["cutoff"], "team_id": team_id, "player_id": player_id,
+                          "history_fingerprint": fingerprint, **info}
+                inputs_hash = _hash({k: v for k, v in inputs.items() if k != "cutoff"})
+                # No horizon in the key: a prop is re-frozen only when ITS inputs change (status, new games),
+                # not every time the clock passes a horizon. Keeps storage inside the free tier.
+                key = [game["game_id"], market, player_id, line, chosen["version_id"], inputs_hash]
+                rows.append({"forecast_id": "fc:" + _hash(key)[:32], "run_id": run_id, "game_id": game["game_id"],
+                             "league_id": game["league_id"], "horizon": horizon, "market_type": market,
+                             "selection": "over", "player_id": player_id, "line": line,
+                             "probability": round(dist.prob_over(line), 6), "push_probability": 0.0,
+                             "distribution": compact_pmf(dist.pmf, stat),
+                             "model_version": chosen["version_id"], "inputs": inputs, "inputs_hash": inputs_hash,
+                             # only what THIS model depends on (it doesn't use starters yet)
+                             "missing": [m for m in packet["missing"] if "injury" in m],
+                             "decision": "research", "pass_reasons": [], "cutoff_at": packet["cutoff"],
+                             "made_at": now.isoformat(), "scheduled_at": game["scheduled_at"]})
     return rows
 
 
@@ -158,12 +209,13 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
         fresh = [r for r in rows if r["forecast_id"] not in known]
         if explain and fresh:
             from . import reason, value
-            published = [{"forecast": r} for r in fresh if r["inputs"]["role"] == "published"]
+            published = [{"forecast": r} for r in fresh if r["inputs"]["role"] == "published"
+                         and r["market_type"] in ("moneyline", "total", "spread")]
             for item in value.main_lines(published):
                 item["forecast"].update(reason.explain(store, run, settings, item["forecast"], game,
                                                        context["dist"], context["win"], context["packet"], now,
                                                        client=ai_client))
-        new = store.insert("forecasts", fresh) if fresh else 0
+        new = sum(store.insert("forecasts", fresh[i:i + 400]) for i in range(0, len(fresh), 400))
         run.count("forecasts_new", new)
         run.count("forecasts_unchanged", len(rows) - new)
         run.count("games_forecast", 1)

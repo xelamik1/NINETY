@@ -1,0 +1,182 @@
+"""Baseline props (roadmap B7): plug-in maths, packet histories, run-slate rows, settlement."""
+from datetime import datetime, timedelta, timezone
+import unittest
+from unittest import mock
+from ninety.features.nba import game_packet
+from ninety.models import props
+from ninety.run import forecast, settle
+from ninety.runlog import RunLog
+from ninety.sports.nba import teams
+from ninety.store.local import LocalStore
+
+T0 = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+HOME, AWAY = "nba:team:BOS", "nba:team:NYK"
+
+
+def build_store(n_games=8, star_minutes=36, star_pts=30, bench_minutes=12):
+    store = LocalStore()
+    store.upsert("teams", teams.store_rows())
+    players = {"star": HOME, "bench": HOME, "rookie": HOME, "away1": AWAY}
+    store.upsert("players", [{"player_id": f"espn:nba:player:{p}", "league_id": "NBA", "name": p.title()}
+                             for p in players])
+    games, logs = [], []
+    for i in range(n_games):
+        tip = T0 + timedelta(days=2 * i)
+        gid = f"espn:nba:game:{i}"
+        games.append({"id": f"o{i}", "game_id": gid, "league_id": "NBA", "season": "2025-26", "phase": "regular",
+                      "scheduled_at": tip.isoformat(), "home_id": HOME, "away_id": AWAY, "status": "final",
+                      "home_score": 110 + i, "away_score": 100, "neutral_site": False, "source": "t",
+                      "observed_at": (tip + timedelta(hours=5)).isoformat()})
+        rows = [("star", star_minutes, star_pts, False), ("bench", bench_minutes, 4, False),
+                ("away1", 30, 15, False)]
+        if i >= n_games - 2:
+            rows.append(("rookie", 10, 3, False))          # only 2 games: too few to forecast
+        if i == 3:
+            rows[1] = ("bench", None, None, True)           # a DNP
+        for name, minutes, pts, dnp in rows:
+            logs.append({"id": f"pgl-{i}-{name}", "game_id": gid, "player_id": f"espn:nba:player:{name}",
+                         "team_id": players[name], "starter": name == "star", "did_not_play": dnp,
+                         "minutes_seconds": None if minutes is None else minutes * 60, "minutes_precision": "minutes",
+                         "stats": {"pts": pts, "reb": None if dnp else 5, "ast": None if dnp else 3,
+                                   "fg3m": None if dnp else 1},
+                         "source": "t", "observed_at": (tip + timedelta(hours=5)).isoformat()})
+    store.insert("games", games)
+    store.insert("player_game_logs", logs)
+    upcoming = {"id": "up", "game_id": "espn:nba:game:up", "league_id": "NBA", "season": "2025-26",
+                "phase": "regular", "scheduled_at": (T0 + timedelta(days=2 * n_games)).isoformat(),
+                "home_id": HOME, "away_id": AWAY, "status": "scheduled", "home_score": None, "away_score": None,
+                "neutral_site": False, "source": "t", "observed_at": (T0 + timedelta(days=2 * n_games - 1)).isoformat()}
+    store.insert("games", upcoming)
+    return store, upcoming
+
+
+def cutoff(game):
+    return datetime.fromisoformat(game["scheduled_at"]) - timedelta(hours=2)
+
+
+class PropsModelTest(unittest.TestCase):
+    def setUp(self):
+        self.store, self.game = build_store()
+        self.packet = game_packet(self.store, self.game, cutoff(self.game))
+
+    def tearDown(self):
+        self.store.close()
+
+    def test_pmf_valid_and_star_above_bench(self):
+        star, info = props.predict_player(self.packet, HOME, "espn:nba:player:star", "pts")
+        bench, _ = props.predict_player(self.packet, HOME, "espn:nba:player:bench", "pts")
+        self.assertAlmostEqual(sum(star.pmf), 1.0, places=6)
+        self.assertGreater(props.mean(star), props.mean(bench))
+        self.assertEqual(info["games_used"], 8)
+        line = props.main_line(star)
+        self.assertEqual(line % 1, 0.5)
+        self.assertLess(abs(star.prob_over(line) - 0.5), 0.1)
+
+    def test_shrinkage_toward_league_rate(self):
+        _, info = props.predict_player(self.packet, HOME, "espn:nba:player:star", "pts")
+        own = 30 / 36
+        self.assertLess(info["rate_per_min"], own)                 # pulled down toward league average
+        self.assertGreater(info["rate_per_min"], info["league_rate"])
+
+    def test_more_minutes_more_points(self):
+        low_store, game = build_store(star_minutes=24)
+        try:
+            low = props.predict_player(game_packet(low_store, game, cutoff(game)), HOME, "espn:nba:player:star", "pts")[0]
+        finally:
+            low_store.close()
+        high = props.predict_player(self.packet, HOME, "espn:nba:player:star", "pts")[0]
+        self.assertGreater(props.mean(high), props.mean(low))
+
+    def test_out_and_thin_history_not_forecast(self):
+        self.assertEqual(props.predict_player(self.packet, HOME, "espn:nba:player:rookie", "pts")[1],
+                         "not enough recent games")
+        snap = (cutoff(self.game) - timedelta(minutes=30)).isoformat()
+        self.store.insert("availability", [
+            {"id": "m", "league_id": "NBA", "team_id": HOME, "status": "team_snapshot", "source": "espn_unofficial",
+             "observed_at": snap},
+            {"id": "o", "league_id": "NBA", "team_id": HOME, "player_id": "espn:nba:player:star", "status": "out",
+             "source": "espn_unofficial", "observed_at": snap}])
+        packet = game_packet(self.store, self.game, cutoff(self.game))
+        self.assertEqual(props.predict_player(packet, HOME, "espn:nba:player:star", "pts"), (None, "listed out"))
+
+    def test_dnp_counts_against_p_play(self):
+        _, info = props.predict_player(self.packet, HOME, "espn:nba:player:bench", "pts")
+        self.assertAlmostEqual(info["p_play"], 7 / 8, places=3)
+
+    def test_pra_uses_all_three(self):
+        pra, _ = props.predict_player(self.packet, HOME, "espn:nba:player:star", "pra")
+        pts, _ = props.predict_player(self.packet, HOME, "espn:nba:player:star", "pts")
+        self.assertGreater(props.mean(pra), props.mean(pts))
+
+    def test_history_respects_cutoff(self):
+        early = game_packet(self.store, self.game, T0 + timedelta(days=5))      # games on days 0, 2, 4 known
+        self.assertEqual(len(early["players"][HOME]["espn:nba:player:star"]), 3)
+
+
+class PropsPipelineTest(unittest.TestCase):
+    def setUp(self):
+        self.store, self.game = build_store()
+
+    def tearDown(self):
+        self.store.close()
+
+    def run_slate(self, now=None):
+        with mock.patch.object(forecast.slate, "pull", lambda *a, **k: [dict(self.game)]):
+            with RunLog(self.store, "run-slate", {}) as run:
+                rows, _ = forecast.run_slate(self.store, run, "d", now=now or cutoff(self.game), explain=False)
+        return rows
+
+    def test_rows_once_per_player_stat_and_not_per_horizon(self):
+        rows = [r for r in self.run_slate() if r["market_type"].startswith("player_")]
+        self.assertEqual(len(rows), 3 * 5)                         # star, bench, away1 x 5 stats; rookie skipped
+        r = next(x for x in rows if x["player_id"] == "espn:nba:player:star" and x["market_type"] == "player_points")
+        d = r["distribution"]
+        self.assertAlmostEqual(sum(d["probs"]), 1.0, places=3)
+        later = self.run_slate(now=datetime.fromisoformat(self.game["scheduled_at"]) - timedelta(minutes=10))
+        self.assertEqual([x for x in later if x["market_type"].startswith("player_")
+                          and x["forecast_id"] not in {y["forecast_id"] for y in rows}], [])
+
+    def finish(self, star_pts=None, star_dnp=False, star_minutes=36):
+        tip = datetime.fromisoformat(self.game["scheduled_at"])
+        observed = (tip + timedelta(hours=4)).isoformat()
+        final = dict(self.game, id="up-final", status="final", home_score=111, away_score=99, observed_at=observed)
+        if star_pts is not None or star_dnp:
+            self.store.insert("player_game_logs", {
+                "id": "pgl-up-star", "game_id": self.game["game_id"], "player_id": "espn:nba:player:star",
+                "team_id": HOME, "starter": True, "did_not_play": star_dnp,
+                "minutes_seconds": None if star_dnp else star_minutes * 60, "minutes_precision": "minutes",
+                "stats": {"pts": star_pts, "reb": 4, "ast": 2, "fg3m": 1}, "source": "t", "observed_at": observed})
+        with mock.patch.object(settle.slate, "pull", lambda *a, **k: [final]), \
+                mock.patch.object(settle.boxscore, "pull", lambda *a, **k: {"stored": 0, "failed": 0}):
+            with RunLog(self.store, "settle", {}) as run:
+                _, reviews = settle.settle(self.store, run, "d", now=tip + timedelta(hours=5))
+        return {(r["forecast_id"]): r for r in reviews}
+
+    def star_points(self, rows):
+        return next(x for x in rows if x["player_id"] == "espn:nba:player:star" and x["market_type"] == "player_points")
+
+    def test_settle_props_win_loss_void_unresolved(self):
+        rows = self.run_slate()
+        star = self.star_points(rows)
+        reviews = self.finish(star_pts=int(star["line"] + 1.5))
+        self.assertEqual(reviews[star["forecast_id"]]["outcome"], "win")
+        bench = next(x for x in rows if x["player_id"] == "espn:nba:player:bench" and x["market_type"] == "player_points")
+        self.assertNotIn(bench["forecast_id"], reviews)              # no box line yet: unresolved, nothing written
+
+    def test_dnp_is_void(self):
+        rows = self.run_slate()
+        reviews = self.finish(star_dnp=True)
+        self.assertEqual(reviews[self.star_points(rows)["forecast_id"]]["outcome"], "void")
+
+    def test_minutes_far_off_is_opportunity_error(self):
+        snap = (cutoff(self.game) - timedelta(minutes=30)).isoformat()      # injury list known: not a data gap
+        self.store.insert("availability", [
+            {"id": f"m-{t}", "league_id": "NBA", "team_id": t, "status": "team_snapshot",
+             "source": "espn_unofficial", "observed_at": snap} for t in (HOME, AWAY)])
+        rows = self.run_slate()
+        reviews = self.finish(star_pts=8, star_minutes=12)            # blowout / injury: 12 minutes
+        self.assertEqual(reviews[self.star_points(rows)["forecast_id"]]["error_class"], "opportunity")
+
+
+if __name__ == "__main__":
+    unittest.main()

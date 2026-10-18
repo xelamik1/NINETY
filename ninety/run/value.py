@@ -103,7 +103,7 @@ def latest_published(store, game_ids):
     """Newest published forecast per (game, market, selection, line)."""
     latest = {}
     for game_id in game_ids:
-        for r in store.select("forecasts", {"game_id": game_id}, order_by="made_at", limit=1000):
+        for r in store.select_all("forecasts", {"game_id": game_id}, order_by="made_at"):
             if (r["inputs"] or {}).get("role") != "published":
                 continue
             latest[(r["game_id"], r["market_type"], r["selection"], r["line"])] = r
@@ -116,6 +116,8 @@ def main_lines(items):
     groups = {}
     for item in items:
         f = item["forecast"]
+        if f["market_type"] not in ("moneyline", "total", "spread"):
+            continue                 # props have their own sorted list
         groups.setdefault((f["game_id"], f["market_type"]), []).append(item)
     out = []
     for (_, market), group in groups.items():
