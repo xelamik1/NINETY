@@ -1,0 +1,119 @@
+"""settle / AFTER slot (roadmap B5 = P4.1 + P4.2). Forecast with run-slate, then settle."""
+from datetime import timedelta
+import unittest
+from unittest import mock
+from ninety.run import forecast, settle
+from ninety.runlog import RunLog
+from tests.test_plugins import CUTOFF, UPCOMING, store_with_games
+from datetime import datetime
+
+TIP = datetime.fromisoformat(UPCOMING["scheduled_at"])
+
+
+class SettleTest(unittest.TestCase):
+    def setUp(self):
+        self.store = store_with_games()
+        self.game = dict(UPCOMING)
+        with mock.patch.object(forecast.slate, "pull", lambda *a, **k: [dict(self.game)]):
+            with RunLog(self.store, "run-slate", {}) as run:
+                self.rows, _ = forecast.run_slate(self.store, run, "d", now=CUTOFF)
+
+    def tearDown(self):
+        self.store.close()
+
+    def finish(self, home, away, status="final", period=4, now=None):
+        observed = (now or TIP + timedelta(hours=3))
+        self.game = dict(UPCOMING, id=f"obs-{home}-{away}-{status}", status=status,
+                         home_score=home if status == "final" else None, away_score=away if status == "final" else None,
+                         period=period, observed_at=observed.isoformat())
+        with mock.patch.object(settle.slate, "pull", lambda *a, **k: [dict(self.game)]), \
+                mock.patch.object(settle.boxscore, "pull", lambda *a, **k: {"stored": 0, "failed": 0}):
+            with RunLog(self.store, "settle", {}) as run:
+                games, reviews = settle.settle(self.store, run, "d", now=observed)
+        return run, {r["forecast_id"]: r for r in reviews}
+
+    def find(self, market, selection, line=None, role="published"):
+        return next(r for r in self.rows if r["market_type"] == market and r["selection"] == selection
+                    and r["line"] == line and r["inputs"]["role"] == role)
+
+    def test_moneyline_graded_and_scored(self):
+        _, reviews = self.finish(110, 100)
+        home = reviews[self.find("moneyline", UPCOMING["home_id"])["forecast_id"]]
+        away = reviews[self.find("moneyline", UPCOMING["away_id"])["forecast_id"]]
+        self.assertEqual((home["outcome"], away["outcome"]), ("win", "loss"))
+        p = self.find("moneyline", UPCOMING["home_id"])["probability"]
+        self.assertAlmostEqual(home["log_loss"], -__import__("math").log(p), places=5)
+        self.assertAlmostEqual(home["brier"], (p - 1) ** 2, places=5)
+        shadow = reviews[self.find("moneyline", UPCOMING["home_id"], role="shadow")["forecast_id"]]
+        self.assertEqual(shadow["metrics"]["role"], "shadow")      # challengers graded too
+
+    def test_totals_include_overtime_and_push(self):
+        line = sorted({r["line"] for r in self.rows if r["market_type"] == "total"})[2]
+        _, reviews = self.finish(120, 115, period=5)              # an OT game: total = 235
+        over = reviews[self.find("total", "over", line)["forecast_id"]]
+        self.assertEqual(over["outcome"], "win" if 235 > line else "loss")
+        whole = {"forecast_id": "x", "market_type": "total", "selection": "over", "line": 235.0,
+                 "probability": 0.4, "push_probability": 0.03}
+        result = {"status": "final", "home_score": 120, "away_score": 115}
+        self.assertEqual(settle.grade(whole, result, UPCOMING), ("push", 0.03))
+
+    def test_spread_grading(self):
+        f = {"market_type": "spread", "selection": UPCOMING["home_id"], "line": -4.5, "probability": 0.5,
+             "push_probability": 0.0}
+        self.assertEqual(settle.grade(f, {"status": "final", "home_score": 105, "away_score": 100}, UPCOMING)[0], "win")
+        self.assertEqual(settle.grade(f, {"status": "final", "home_score": 103, "away_score": 100}, UPCOMING)[0], "loss")
+        f["line"] = -5.0
+        self.assertEqual(settle.grade(f, {"status": "final", "home_score": 105, "away_score": 100}, UPCOMING)[0], "push")
+        away = {**f, "selection": UPCOMING["away_id"], "line": 4.5}
+        self.assertEqual(settle.grade(away, {"status": "final", "home_score": 104, "away_score": 100}, UPCOMING)[0], "win")
+
+    def test_unfinished_game_writes_nothing(self):
+        run, reviews = self.finish(None, None, status="scheduled")
+        self.assertEqual(reviews, {})
+        self.assertEqual(run.counts["games_unresolved"], 1)
+        self.assertEqual(self.store.select("results"), [])
+
+    def test_postponed_is_void_settlement_not_scored(self):
+        _, reviews = self.finish(None, None, status="postponed")
+        r = next(iter(reviews.values()))
+        self.assertEqual((r["outcome"], r["log_loss"], r["error_class"]), ("void", None, "settlement"))
+
+    def test_idempotent_and_correction_adds_revision(self):
+        self.finish(110, 100)
+        run, _ = self.finish(110, 100, now=TIP + timedelta(hours=5))
+        self.assertEqual(run.counts["reviews_new"], 0)
+        n_reviews = len(self.store.select("reviews", limit=1000))
+        run, reviews = self.finish(110, 112, now=TIP + timedelta(days=1))      # official correction
+        self.assertEqual(len(self.store.select("results")), 2)
+        self.assertEqual(len(self.store.select("reviews", limit=1000)), 2 * n_reviews)   # old grades kept
+        self.assertEqual({r["error_class"] for r in reviews.values()}, {"settlement"})
+
+    def test_error_class_rules(self):
+        base = {"missing": [], "inputs": {"availability": {}}, "market_type": "total"}
+        r = {"status": "final"}
+        self.assertEqual(settle.classify(base, r, "void", None, None, {}, False), "settlement")
+        self.assertEqual(settle.classify({**base, "missing": ["home: starters unknown"]}, r, "loss", 0.4, 0.5, {}, False),
+                         "data")
+        seen = {"inputs": {"availability": {"t": {"starters": ["a", "b"]}}}, "missing": []}
+        self.assertEqual(settle.classify(seen, r, "loss", 0.4, 0.5, {"t": ["a", "c"]}, False), "late_info")
+        self.assertEqual(settle.classify(base, r, "loss", 0.4, 2.5, {}, False), "rate_model")
+        self.assertEqual(settle.classify(base, r, "win", 0.6, -2.4, {}, False), "rate_model")    # wins too
+        self.assertEqual(settle.classify(base, r, "loss", 0.4, 0.8, {}, False), "variance")
+        self.assertEqual(settle.classify(base, r, "loss", 0.05, None, {}, False), "rate_model")
+
+    def test_forecast_rows_never_touched(self):
+        before = {r["forecast_id"]: r for r in self.store.select("forecasts", limit=1000)}
+        self.finish(99, 101)
+        after = {r["forecast_id"]: r for r in self.store.select("forecasts", limit=1000)}
+        self.assertEqual(before, after)
+
+    def test_summary_by_role(self):
+        _, reviews = self.finish(110, 100)
+        s = settle.summary(list(reviews.values()))
+        self.assertIn("published", s)
+        self.assertIn("shadow", s)
+        self.assertGreater(s["published"]["n"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

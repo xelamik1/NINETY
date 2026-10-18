@@ -331,6 +331,32 @@ def value_view_command(ctx, args):
     return "\n".join(out)
 
 
+@command("settle", "After games end: store results, grade every frozen forecast, classify each error.",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+          (("--date",), {"default": None, "help": "YYYY-MM-DD game date (default: yesterday, US Eastern)"})])
+def settle_command(ctx, args):
+    from datetime import date, timedelta
+    from .eastern import today_eastern
+    from .run import settle
+    day = args.date or (date.fromisoformat(today_eastern()) - timedelta(days=1)).isoformat()
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise ValueError("--date must be YYYY-MM-DD") from None
+    games, reviews = settle.settle(ctx.store, ctx.run, day)
+    c = ctx.run.counts
+    lines = [f"NBA {day}: {c.get('results_new', 0)} new results, {c.get('reviews_new', 0)} new reviews "
+             f"({c.get('reviews_unchanged', 0)} already graded); {c.get('games_unresolved', 0)} games not final yet."]
+    for role, s in sorted(settle.summary(reviews).items()):
+        scored = f"log loss {s['log_loss']:.3f}, Brier {s['brier']:.3f} (n={s['n']})" if s["n"] else "nothing scored"
+        lines.append(f"  {role:<9} {scored}; outcomes {s['outcomes']}; error classes {s['classes']}")
+    lines.append("One day proves nothing: judge models over many games (weekly report, P7).")
+    if ctx.run.errors:
+        lines.append("Problems:")
+        lines.extend("  - " + e for e in ctx.run.errors[:20])
+    return "\n".join(lines)
+
+
 def _fmt_metrics(name, m):
     if not m or not m.get("n"):
         return f"  {name:<26} n=0"
