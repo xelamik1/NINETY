@@ -76,7 +76,9 @@ class TotalsPlugin:
                                  model_version=version_id or params.version_id(), notes=notes)
 
 
-PLUGINS = {p.kind: p for p in (EloPlugin, TotalsPlugin)}
+from .props import PropsPlugin  # noqa: E402  (kept here so the registry lists every plug-in in one place)
+
+PLUGINS = {p.kind: p for p in (EloPlugin, TotalsPlugin, PropsPlugin)}
 
 
 def resolve(store, kind, league_id="NBA"):

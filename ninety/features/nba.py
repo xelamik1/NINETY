@@ -73,12 +73,72 @@ def _rest_days(history, team_id, game):
     return (day - to_eastern(_instant(previous[-1]["scheduled_at"])).date()).days
 
 
+PROP_STATS = {"pts": ("pts",), "reb": ("reb",), "ast": ("ast",), "fg3m": ("fg3m",), "pra": ("pts", "reb", "ast")}
+RECENT_GAMES = 10          # a player's history = his rows in his team's last N games known by the cutoff
+ROTATION_GAMES = 5         # players who appeared for the team in its last N games are candidates
+
+
+def _logs_by_game(log_rows, cutoff):
+    latest = {}
+    for row in log_rows or []:
+        if _instant(row["observed_at"]) > cutoff:
+            continue
+        key = (row["game_id"], row["player_id"])
+        if key not in latest or row["observed_at"] >= latest[key]["observed_at"]:
+            latest[key] = row
+    by_game = {}
+    for row in latest.values():
+        by_game.setdefault(row["game_id"], []).append(row)
+    return by_game
+
+
+def _stat_value(stats, stat):
+    parts = [stats.get(k) for k in PROP_STATS[stat]]
+    return None if any(v is None for v in parts) else sum(parts)
+
+
+def player_histories(history, by_game, team_id):
+    """-> ({player_id: [ {game_id, minutes, did_not_play, stats{pts..pra}} ... newest last ]}, recent game ids)"""
+    team_games = [g["game_id"] for g in history if team_id in (g["home_id"], g["away_id"])][-RECENT_GAMES:]
+    rotation = {r["player_id"] for gid in team_games[-ROTATION_GAMES:] for r in by_game.get(gid, [])
+                if r["team_id"] == team_id}
+    players = {}
+    for gid in team_games:
+        rows = {r["player_id"]: r for r in by_game.get(gid, []) if r["team_id"] == team_id}
+        for pid in rotation:
+            r = rows.get(pid)
+            if r is None:
+                continue          # not on the team's sheet that night (trade, not signed yet): not a data point
+            minutes = None if r["minutes_seconds"] is None else r["minutes_seconds"] / 60
+            players.setdefault(pid, []).append({
+                "game_id": gid, "did_not_play": bool(r["did_not_play"]), "minutes": minutes,
+                "stats": {stat: _stat_value(r["stats"] or {}, stat) for stat in PROP_STATS}})
+    return players, team_games
+
+
+def prop_priors(history, by_game):
+    """League per-minute rates from games known by the cutoff (played rows with minutes and the stat)."""
+    totals = {stat: [0.0, 0.0] for stat in PROP_STATS}
+    for g in history[-600:]:
+        for r in by_game.get(g["game_id"], []):
+            if r["did_not_play"] or not r["minutes_seconds"]:
+                continue
+            for stat in PROP_STATS:
+                v = _stat_value(r["stats"] or {}, stat)
+                if v is not None:
+                    totals[stat][0] += v
+                    totals[stat][1] += r["minutes_seconds"] / 60
+    return {stat: (t[0] / t[1] if t[1] else None) for stat, t in totals.items()}
+
+
 def game_packet(store, game, cutoff, observations=None, log_rows=None):
     """-> the packet every model receives for `game` at `cutoff` (aware datetime).
     observations / log_rows: games and player_game_logs rows loaded once for a whole slate."""
     if cutoff >= _instant(game["scheduled_at"]):
         raise ValueError("cutoff must be before tip-off (BEFORE-slot forecasts only)")
     history = history_as_of(store, cutoff, game["league_id"], observations)
+    if log_rows is None:
+        log_rows = store.select_all("player_game_logs", order_by="observed_at")
     packet = {"game_id": game["game_id"], "league_id": game["league_id"], "season": game["season"],
               "phase": game["phase"], "scheduled_at": game["scheduled_at"], "home_id": game["home_id"],
               "away_id": game["away_id"], "neutral_site": game.get("neutral_site"), "cutoff": cutoff.isoformat(),
@@ -97,6 +157,12 @@ def game_packet(store, game, cutoff, observations=None, log_rows=None):
             packet["missing"].append(f"{side}: starters projected, not confirmed")
         if packet["rest_days"][team_id] is None:
             packet["missing"].append(f"{side}: no previous game (rest unknown)")
+    by_game = _logs_by_game(log_rows, cutoff)
+    packet["players"], packet["team_recent_games"] = {}, {}
+    for side in ("home", "away"):
+        team_id = game[f"{side}_id"]
+        packet["players"][team_id], packet["team_recent_games"][team_id] = player_histories(history, by_game, team_id)
+    packet["prop_priors"] = prop_priors(history, by_game)
     if not history:
         packet["missing"].append("no finished games known before cutoff")
     return packet

@@ -1,0 +1,141 @@
+"""Baseline player-props plug-in (roadmap B7). Simple on purpose; the real props models are C5.
+
+For one player and one stat (pts, reb, ast, fg3m, pra):
+1. Will he play? Listed Out or Doubtful at the cutoff -> no forecast at all. Otherwise
+   p_play = share of his team's recent games in which he played (reported, not mixed in:
+   the distribution is "if he plays", because a player who doesn't play usually voids the bet).
+2. Minutes: mean and spread of his recent played minutes (at least a 4-minute spread),
+   split into 4-minute bins.
+3. Rate per minute: his recent rate pulled toward the league average with a 200-minute
+   prior, so a few hot games don't look like a new talent level.
+4. Count given minutes: negative binomial (a Poisson with extra spread), mean = rate x minutes.
+5. Mix the counts over the minutes bins -> CountDistribution. Minutes uncertainty is
+   integrated, never replaced by the average.
+PRA uses its own combined rate, so points, rebounds and assists stay tied to the same minutes.
+"""
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+import math
+from .outputs import CountDistribution
+
+STATS = ("pts", "reb", "ast", "fg3m", "pra")
+DISPERSION = {"pts": 12.0, "reb": 14.0, "ast": 10.0, "fg3m": 20.0, "pra": 14.0}   # negative-binomial size
+MAX_COUNT = {"pts": 75, "reb": 35, "ast": 30, "fg3m": 15, "pra": 100}
+OUT_STATUSES = ("out", "doubtful")
+
+
+@dataclass(frozen=True)
+class PropsParams:
+    prior_minutes: float = 200.0
+    min_games: int = 3
+    minutes_bin: float = 4.0
+    min_minutes_sd: float = 4.0
+
+    def as_dict(self):
+        return asdict(self)
+
+    def version_id(self, league_id="NBA"):
+        digest = hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:10]
+        return f"props-baseline-{league_id.lower()}-v1-{digest}"
+
+
+def _nb_pmf(mean, size, max_count):
+    """Negative binomial pmf with the given mean and size (variance = mean + mean^2 / size)."""
+    if mean <= 0:
+        return [1.0] + [0.0] * max_count
+    p = size / (size + mean)
+    out, log_p, log_q = [], math.log(p), math.log(1 - p)
+    for k in range(max_count + 1):
+        log_pmf = math.lgamma(k + size) - math.lgamma(size) - math.lgamma(k + 1) + size * log_p + k * log_q
+        out.append(math.exp(log_pmf))
+    out[-1] += max(0.0, 1.0 - sum(out))        # tail mass into the last bucket
+    return out
+
+
+def player_status(packet, team_id, player_id):
+    for item in (packet["availability"].get(team_id) or {}).get("injuries", []):
+        if item["player_id"] == player_id:
+            return item["status"]
+    return None
+
+
+def predict_player(packet, team_id, player_id, stat, params=PropsParams(), version_id=""):
+    """-> (CountDistribution, info) or (None, reason)."""
+    if stat not in STATS:
+        raise ValueError(f"unknown prop stat {stat}")
+    status = player_status(packet, team_id, player_id)
+    if status in OUT_STATUSES:
+        return None, f"listed {status}"
+    rows = packet["players"].get(team_id, {}).get(player_id, [])
+    played = [r for r in rows if not r["did_not_play"] and r["minutes"] and r["stats"].get(stat) is not None]
+    if len(played) < params.min_games:
+        return None, "not enough recent games"
+    prior = packet["prop_priors"].get(stat)
+    if prior is None:
+        return None, "no league prior"
+    team_games = packet["team_recent_games"].get(team_id) or []
+    p_play = sum(1 for r in rows if not r["did_not_play"] and r["minutes"]) / max(1, len(team_games))
+    minutes = [r["minutes"] for r in played]
+    mean_min = sum(minutes) / len(minutes)
+    sd_min = max(params.min_minutes_sd, (sum((m - mean_min) ** 2 for m in minutes) / max(1, len(minutes) - 1)) ** 0.5)
+    total_stat, total_min = sum(r["stats"][stat] for r in played), sum(minutes)
+    rate = (total_stat + prior * params.prior_minutes) / (total_min + params.prior_minutes)
+    # minutes bins: normal(mean, sd) cut to [0, 48 + overtime], weights per bin
+    bins, weights = [], []
+    m = params.minutes_bin / 2
+    while m < 53:
+        z_lo = (m - params.minutes_bin / 2 - mean_min) / sd_min
+        z_hi = (m + params.minutes_bin / 2 - mean_min) / sd_min
+        w = 0.5 * (math.erf(z_hi / math.sqrt(2)) - math.erf(z_lo / math.sqrt(2)))
+        if w > 1e-6:
+            bins.append(m)
+            weights.append(w)
+        m += params.minutes_bin
+    norm = sum(weights)
+    pmf = [0.0] * (MAX_COUNT[stat] + 1)
+    for minutes_bin, w in zip(bins, weights):
+        for k, p in enumerate(_nb_pmf(rate * minutes_bin, DISPERSION[stat], MAX_COUNT[stat])):
+            pmf[k] += p * w / norm
+    total = sum(pmf)
+    pmf = tuple(max(0.0, p) / total for p in pmf)
+    dist = CountDistribution(pmf=pmf, stat=stat, player_id=player_id, model_version=version_id or params.version_id())
+    info = {"p_play": round(min(1.0, p_play), 3), "minutes_mean": round(mean_min, 2), "minutes_sd": round(sd_min, 2),
+            "rate_per_min": round(rate, 4), "league_rate": round(prior, 4), "games_used": len(played),
+            "status": status or "not listed"}
+    return dist, info
+
+
+def mean(dist):
+    return sum(k * p for k, p in enumerate(dist.pmf))
+
+
+def main_line(dist):
+    """The half-point line next to the median whose over chance is closest to 50/50."""
+    acc, median = 0.0, len(dist.pmf) - 1
+    for k, p in enumerate(dist.pmf):
+        acc += p
+        if acc >= 0.5:
+            median = k
+            break
+    candidates = [line for line in (median - 0.5, median + 0.5) if line > 0]
+    return min(candidates, key=lambda line: (abs(dist.prob_over(line) - 0.5), line))
+
+
+class PropsPlugin:
+    kind = "props_baseline"
+    output = CountDistribution
+    default_params = PropsParams()
+
+    @staticmethod
+    def params_from(row):
+        names = set(PropsParams.__dataclass_fields__)
+        return PropsParams(**{k: v for k, v in row["params"].items() if k in names})
+
+    @staticmethod
+    def version_for(params):
+        return params.version_id()
+
+    @staticmethod
+    def predict(packet, params, version_id="", team_id=None, player_id=None, stat=None):
+        return predict_player(packet, team_id, player_id, stat, params, version_id)
