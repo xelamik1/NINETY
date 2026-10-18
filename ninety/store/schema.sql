@@ -425,5 +425,8 @@ insert into public.leagues (league_id, sport, name, rules) values
   ('MLB', 'baseball', 'Major League Baseball', '{"innings": 9, "ties": false}'),
   ('EPL', 'soccer', 'Premier League', '{"minutes": 90, "ties": true}'),
   ('LALIGA', 'soccer', 'La Liga', '{"minutes": 90, "ties": true}'),
-  ('BUNDESLIGA', 'soccer', 'Bundesliga', '{"minutes": 90, "ties": true}')
+  ('BUNDESLIGA', 'soccer', 'Bundesliga', '{"minutes": 90, "ties": true}'),
+  ('LIGUE1', 'soccer', 'Ligue 1', '{"minutes": 90, "ties": true}'),
+  ('MLS', 'soccer', 'Major League Soccer', '{"minutes": 90, "ties": true, "playoffs": true, "relegation": false}'),
+  ('UCL', 'soccer', 'UEFA Champions League', '{"minutes": 90, "ties": true, "knockout_extra_time": true, "settle_on": "90_minutes_unless_market_rules_say_otherwise"}')
 on conflict (league_id) do nothing;
