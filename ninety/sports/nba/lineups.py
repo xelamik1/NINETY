@@ -129,8 +129,9 @@ def project(store, run, game, team_id, observed_at):
     return len(rows)
 
 
-def poll(store, run, day, state, fetch=providers.fetch_json, now=None, cutoff=DEFAULT_CUTOFF):
+def poll(store, run, day, state, fetch=None, now=None, cutoff=DEFAULT_CUTOFF):
     """One round over the day's games. `state` (dict) persists between rounds. Returns status per game."""
+    fetch = fetch or providers.fetch_json
     now = now or datetime.now(timezone.utc)
     observed_at = now.isoformat()
     last_injuries = state.get("last_injuries")

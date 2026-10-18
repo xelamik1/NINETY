@@ -226,7 +226,7 @@ def ratings_update(ctx, args):
           (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"}),
           (("--once",), {"action": "store_true", "help": "one round only (no waiting)"}),
           (("--cutoff-minutes",), {"type": int, "default": 10, "help": "project starters this many minutes before tip (1-60)"})])
-def watch_lineups(ctx, args, sleep=None, clock=None):
+def watch_lineups(ctx, args, sleep=None, clock=None, fetch=None):
     import time
     from datetime import date, datetime, timedelta, timezone
     from .eastern import today_eastern
@@ -242,7 +242,7 @@ def watch_lineups(ctx, args, sleep=None, clock=None):
     clock = clock or (lambda: datetime.now(timezone.utc))
     state, rounds = {}, 0
     while True:
-        report = lineups.poll(ctx.store, ctx.run, day, state, now=clock(),
+        report = lineups.poll(ctx.store, ctx.run, day, state, now=clock(), fetch=fetch,
                               cutoff=timedelta(minutes=args.cutoff_minutes))
         rounds += 1
         wait = lineups.next_wait(report, clock())
