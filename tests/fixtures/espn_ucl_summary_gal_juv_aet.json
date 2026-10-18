@@ -1,0 +1,46 @@
+{
+ "header": {
+  "competitions": [
+   {
+    "competitors": [
+     {
+      "homeAway": "home",
+      "score": "3",
+      "linescores": [
+       {
+        "displayValue": "1"
+       },
+       {
+        "displayValue": "2"
+       },
+       {
+        "displayValue": "0"
+       },
+       {
+        "displayValue": "0"
+       }
+      ]
+     },
+     {
+      "homeAway": "away",
+      "score": "2",
+      "linescores": [
+       {
+        "displayValue": "0"
+       },
+       {
+        "displayValue": "0"
+       },
+       {
+        "displayValue": "1"
+       },
+       {
+        "displayValue": "1"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

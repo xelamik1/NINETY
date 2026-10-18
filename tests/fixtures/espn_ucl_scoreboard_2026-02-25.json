@@ -1,0 +1,304 @@
+{
+ "leagues": [
+  {
+   "season": {
+    "year": 2025,
+    "startDate": "2025-07-01T04:00Z",
+    "endDate": "2026-07-01T03:59Z",
+    "displayName": "2025-26 UEFA Champions League",
+    "type": {
+     "id": "6",
+     "type": 13677,
+     "name": "Final",
+     "abbreviation": "Final"
+    }
+   }
+  }
+ ],
+ "events": [
+  {
+   "id": "401858762",
+   "date": "2026-02-25T17:45Z",
+   "season": {
+    "year": 2025,
+    "type": 13681,
+    "slug": "knockout-round-playoffs"
+   },
+   "status": {
+    "clock": 5400.0,
+    "displayClock": "90'+10'",
+    "period": 2,
+    "type": {
+     "id": "28",
+     "name": "STATUS_FULL_TIME",
+     "state": "post",
+     "completed": true,
+     "description": "Full Time",
+     "detail": "FT",
+     "shortDetail": "FT"
+    }
+   },
+   "competitions": [
+    {
+     "date": "2026-02-25T17:45Z",
+     "neutralSite": null,
+     "status": {
+      "clock": 5400.0,
+      "displayClock": "90'+10'",
+      "period": 2,
+      "type": {
+       "id": "28",
+       "name": "STATUS_FULL_TIME",
+       "state": "post",
+       "completed": true,
+       "description": "Full Time",
+       "detail": "FT",
+       "shortDetail": "FT"
+      }
+     },
+     "venue": {
+      "id": "4253",
+      "fullName": "New Balance Arena"
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "4",
+       "shootoutScore": null,
+       "winner": true,
+       "team": {
+        "id": "105",
+        "abbreviation": "ATA",
+        "displayName": "Atalanta"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "1",
+       "shootoutScore": null,
+       "winner": false,
+       "team": {
+        "id": "124",
+        "abbreviation": "DOR",
+        "displayName": "Borussia Dortmund"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401858765",
+   "date": "2026-02-25T20:00Z",
+   "season": {
+    "year": 2025,
+    "type": 13681,
+    "slug": "knockout-round-playoffs"
+   },
+   "status": {
+    "clock": 7200.0,
+    "displayClock": "120'+1'",
+    "period": 4,
+    "type": {
+     "id": "45",
+     "name": "STATUS_FINAL_AET",
+     "state": "post",
+     "completed": true,
+     "description": "Final Score - After Extra Time",
+     "detail": "AET",
+     "shortDetail": "AET"
+    }
+   },
+   "competitions": [
+    {
+     "date": "2026-02-25T20:00Z",
+     "neutralSite": null,
+     "status": {
+      "clock": 7200.0,
+      "displayClock": "120'+1'",
+      "period": 4,
+      "type": {
+       "id": "45",
+       "name": "STATUS_FINAL_AET",
+       "state": "post",
+       "completed": true,
+       "description": "Final Score - After Extra Time",
+       "detail": "AET",
+       "shortDetail": "AET"
+      }
+     },
+     "venue": {
+      "id": "4600",
+      "fullName": "Allianz Stadium"
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "3",
+       "shootoutScore": null,
+       "winner": false,
+       "team": {
+        "id": "111",
+        "abbreviation": "JUV",
+        "displayName": "Juventus"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "2",
+       "shootoutScore": null,
+       "winner": true,
+       "team": {
+        "id": "432",
+        "abbreviation": "GAL",
+        "displayName": "Galatasaray"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401858763",
+   "date": "2026-02-25T20:00Z",
+   "season": {
+    "year": 2025,
+    "type": 13681,
+    "slug": "knockout-round-playoffs"
+   },
+   "status": {
+    "clock": 5400.0,
+    "displayClock": "90'+5'",
+    "period": 2,
+    "type": {
+     "id": "28",
+     "name": "STATUS_FULL_TIME",
+     "state": "post",
+     "completed": true,
+     "description": "Full Time",
+     "detail": "FT",
+     "shortDetail": "FT"
+    }
+   },
+   "competitions": [
+    {
+     "date": "2026-02-25T20:00Z",
+     "neutralSite": null,
+     "status": {
+      "clock": 5400.0,
+      "displayClock": "90'+5'",
+      "period": 2,
+      "type": {
+       "id": "28",
+       "name": "STATUS_FULL_TIME",
+       "state": "post",
+       "completed": true,
+       "description": "Full Time",
+       "detail": "FT",
+       "shortDetail": "FT"
+      }
+     },
+     "venue": {
+      "id": "2271",
+      "fullName": "Parc des Princes"
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "2",
+       "shootoutScore": null,
+       "winner": true,
+       "team": {
+        "id": "160",
+        "abbreviation": "PSG",
+        "displayName": "Paris Saint-Germain"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "2",
+       "shootoutScore": null,
+       "winner": false,
+       "team": {
+        "id": "174",
+        "abbreviation": "MON",
+        "displayName": "AS Monaco"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401858769",
+   "date": "2026-02-25T20:00Z",
+   "season": {
+    "year": 2025,
+    "type": 13681,
+    "slug": "knockout-round-playoffs"
+   },
+   "status": {
+    "clock": 5400.0,
+    "displayClock": "90'+10'",
+    "period": 2,
+    "type": {
+     "id": "28",
+     "name": "STATUS_FULL_TIME",
+     "state": "post",
+     "completed": true,
+     "description": "Full Time",
+     "detail": "FT",
+     "shortDetail": "FT"
+    }
+   },
+   "competitions": [
+    {
+     "date": "2026-02-25T20:00Z",
+     "neutralSite": null,
+     "status": {
+      "clock": 5400.0,
+      "displayClock": "90'+10'",
+      "period": 2,
+      "type": {
+       "id": "28",
+       "name": "STATUS_FULL_TIME",
+       "state": "post",
+       "completed": true,
+       "description": "Full Time",
+       "detail": "FT",
+       "shortDetail": "FT"
+      }
+     },
+     "venue": {
+      "id": "10630",
+      "fullName": "Santiago Bernab\u00e9u"
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "2",
+       "shootoutScore": null,
+       "winner": true,
+       "team": {
+        "id": "86",
+        "abbreviation": "RMA",
+        "displayName": "Real Madrid"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "1",
+       "shootoutScore": null,
+       "winner": false,
+       "team": {
+        "id": "1929",
+        "abbreviation": "SLB",
+        "displayName": "Benfica"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

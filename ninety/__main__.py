@@ -78,8 +78,11 @@ def load_teams(ctx, args):
     return f"OK: {len(rows)} {args.league} teams loaded"
 
 
+SOCCER = ["EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL"]
+
+
 @command("pull-slate", "Pull a day's games, scores and standings from ESPN into the brain.",
-         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league to pull"}),
+         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER, "help": "league to pull"}),
           (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"})])
 def pull_slate(ctx, args):
     from datetime import date
@@ -90,11 +93,33 @@ def pull_slate(ctx, args):
         date.fromisoformat(day)
     except ValueError:
         raise ValueError("--date must be YYYY-MM-DD") from None
+    if args.league in SOCCER:
+        return _pull_soccer_slate(ctx, args.league, day)
     games = slate.pull(ctx.store, ctx.run, day)
     text = slate.describe(ctx.store, day, games)
     if ctx.run.errors:
         text += "\nProblems:\n" + "\n".join("  - " + e for e in ctx.run.errors)
     return text
+
+
+def _pull_soccer_slate(ctx, competition, day):
+    from .sports.soccer import clubs, slate as soccer_slate
+    games = soccer_slate.pull(ctx.store, ctx.run, competition, day)
+    names = {t["team_id"]: t["name"] for t in ctx.store.get_many(
+        "teams", sorted({g[k] for g in games for k in ("home_id", "away_id")})).values()} if games else {}
+    lines = [f"{competition} {day}: {len(games)} games (scores shown are final; 90-min score in brackets when it differs)."]
+    for g in sorted(games, key=lambda g: g["scheduled_at"]):
+        score = ""
+        if g["home_score"] is not None:
+            score = f"  {g['home_score']}-{g['away_score']}"
+            reg = g["raw"].get("regulation_score")
+            if g["raw"].get("extra_time"):
+                score += f" [90 min {reg[0]}-{reg[1]}]" if reg else " [90 min unknown]"
+        lines.append(f"  {names.get(g['away_id'], g['away_id'])} @ {names.get(g['home_id'], g['home_id'])}: {g['status']}{score}")
+    if ctx.run.errors:
+        lines.append("Problems:")
+        lines.extend("  - " + e for e in ctx.run.errors[:20])
+    return "\n".join(lines)
 
 
 @command("pull-boxscores", "Refresh a day's slate, then store player box scores for its finished games.",

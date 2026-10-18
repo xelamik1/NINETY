@@ -45,7 +45,8 @@ class ClubTableTest(unittest.TestCase):
         self.assertEqual(clubs.resolve_kalshi("UCL", "NIJ"), clubs.UNMATCHED)
         self.assertEqual(clubs.resolve_kalshi("EPL", "XXX"), clubs.UNMATCHED)
         self.assertEqual(clubs.resolve_kalshi("EPL", "BMU"), clubs.UNMATCHED)       # right code, wrong competition
-        self.assertEqual(clubs.resolve_espn("999999"), clubs.UNMATCHED)
+        self.assertEqual(clubs.resolve_espn("999999"), "soc:team:999999")     # ESPN ids are safe identities
+        self.assertEqual(clubs.resolve_espn("abc"), clubs.UNMATCHED)
         with self.assertRaises(ValueError):
             clubs.resolve_kalshi("SERIEA", "JUV")
 

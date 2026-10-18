@@ -164,7 +164,18 @@ def team_id(espn_id):
 
 
 def resolve_espn(espn_id):
-    return team_id(espn_id) if str(espn_id) in CLUBS else UNMATCHED
+    """ESPN ids are real identifiers (one per club, all competitions), so any numeric id is safe to use
+    even for a club not in CLUBS (e.g. last season's Champions League entrants): the slate then adds a
+    team row from ESPN's own name. Only Kalshi codes need the hand-checked table."""
+    text = str(espn_id or "")
+    return team_id(text) if text.isdigit() and 0 < len(text) <= 9 else UNMATCHED
+
+
+def club_row(espn_id, name, abbrev, competition):
+    """Team row for a club ESPN reported that isn't in CLUBS yet (home league = where we first saw it)."""
+    return {"team_id": team_id(espn_id), "league_id": competition, "name": name or f"ESPN club {espn_id}",
+            "abbrev": abbrev, "provider_ids": {"espn": str(espn_id), "espn_abbrev": abbrev, "kalshi": {},
+                                               "added_from": "espn_id_seen_in_" + competition}, "active": True}
 
 
 def resolve_kalshi(competition, code):
