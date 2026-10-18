@@ -1,0 +1,33 @@
+"""JSON shapes the AI must return, per role (roadmap section 7.1). Kept small and strict.
+
+Each field: (type, required, max length or item rules). Extra keys are rejected, so the
+AI can't smuggle in a number field like "probability".
+"""
+
+# R2 — pick reasoner: explains frozen numbers, never changes them.
+REASONER = {
+    "summary": {"type": str, "required": True, "max": 600},
+    "key_drivers": {"type": list, "required": True, "min_items": 1, "max_items": 5,
+                    "item": {"metric_id": {"type": str, "required": True, "max": 64},
+                             "direction": {"type": str, "required": True, "choices": ("for", "against", "neutral")},
+                             "plain_text": {"type": str, "required": True, "max": 240}}},
+    "risks": {"type": list, "required": True, "max_items": 5, "item_type": str, "item_max": 240},
+    "why_this_line": {"type": str, "required": True, "max": 300},
+    "value_note": {"type": str, "required": True, "max": 300},
+    "confidence_words": {"type": str, "required": True, "choices": ("lean", "moderate", "strong")},
+    "unknowns": {"type": list, "required": True, "max_items": 6, "item_type": str, "item_max": 200},
+}
+
+# R4 — postgame reviewer: compares BEFORE with AFTER, proposes hypotheses, never rewrites the forecast.
+REVIEWER = {
+    "discrepancies": {"type": list, "required": True, "max_items": 6, "item_type": str, "item_max": 240},
+    "supported_diagnostics": {"type": list, "required": True, "max_items": 6,
+                              "item": {"metric_id": {"type": str, "required": True, "max": 64},
+                                       "plain_text": {"type": str, "required": True, "max": 240}}},
+    "hypotheses": {"type": list, "required": True, "max_items": 4,
+                   "item": {"claim": {"type": str, "required": True, "max": 240},
+                            "test_needed": {"type": str, "required": True, "max": 240}}},
+    "not_inferable": {"type": list, "required": True, "max_items": 6, "item_type": str, "item_max": 200},
+}
+
+SCHEMAS = {"reasoner": REASONER, "reviewer": REVIEWER}

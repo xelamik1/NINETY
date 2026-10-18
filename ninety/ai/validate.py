@@ -1,0 +1,152 @@
+"""Check AI output before anyone sees it (roadmap P6.2). The AI explains; it never sets numbers.
+
+Rules:
+1. Shape: exactly the role's schema (schemas.py): required fields, types, lengths, choices,
+   no extra keys.
+2. No invented numbers: every number written anywhere in the text must be one the code
+   supplied, as it would be shown (a probability 0.536 may appear as 54%, 53.6% or 53.6;
+   other values as whole number or one decimal), or appear in a supplied name (76ers).
+3. Every metric_id the AI cites must be one we supplied.
+4. No guarantee / hype language ("lock", "guaranteed", "can't lose", ...).
+5. confidence_words must match the calibrated band of the published probability:
+   < 55% lean, 55-65% moderate, > 65% strong (section 7.3 defaults; Alex may tune).
+If anything fails, the forecast is still published with template_reasoning() instead.
+"""
+import re
+from .schemas import SCHEMAS
+
+BANNED = ("lock", "guarantee", "guaranteed", "can't lose", "cannot lose", "sure thing", "free money",
+          "no-brainer", "no brainer", "risk-free", "risk free", "easy money", "will definitely", "100% sure",
+          "slam dunk bet", "bank on it")
+_NUMBER = re.compile(r"(?<![A-Za-z_\d.])[-+]?\d+(?:\.\d+)?%?")
+
+
+def band_word(probability):
+    """Confidence word for the explained pick's own probability (section 7.3 defaults)."""
+    if probability < 0.55:
+        return "lean"
+    if probability <= 0.65:
+        return "moderate"
+    return "strong"
+
+
+def _norm(text):
+    text = text.strip().lstrip("+").rstrip("%")
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return f"{abs(value):.1f}"
+
+
+def allowed_numbers(metrics, names=()):
+    """metrics: {metric_id: {"value": x, "kind": "probability"|"points"|"count"|"price"}}"""
+    allowed = set()
+    for spec in metrics.values():
+        value = spec["value"]
+        if not isinstance(value, (int, float)):
+            continue
+        forms = []
+        if spec.get("kind") in ("probability", "price"):
+            pct = value * 100
+            forms += [round(pct), round(pct, 1)]
+            if spec.get("kind") == "price":
+                forms += [round(value, 2)]
+        else:
+            forms += [round(value), round(value, 1), value]
+        for f in forms:
+            allowed.add(f"{abs(float(f)):.1f}")
+    for name in names:
+        for digits in re.findall(r"\d+", str(name)):
+            allowed.add(f"{float(digits):.1f}")
+    return allowed
+
+
+def _texts(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item)
+    elif isinstance(value, dict):
+        for k, item in value.items():
+            if k != "metric_id":
+                yield from _texts(item)
+
+
+def _check_shape(obj, schema, path, errors):
+    if not isinstance(obj, dict):
+        errors.append(f"{path or 'output'} must be an object")
+        return
+    extra = set(obj) - set(schema)
+    if extra:
+        errors.append(f"{path or 'output'}: unexpected fields {sorted(extra)}")
+    for key, rule in schema.items():
+        where = f"{path}.{key}" if path else key
+        if key not in obj or obj[key] is None:
+            if rule.get("required"):
+                errors.append(f"{where} is required")
+            continue
+        value = obj[key]
+        if not isinstance(value, rule["type"]):
+            errors.append(f"{where} must be {rule['type'].__name__}")
+            continue
+        if isinstance(value, str):
+            if "max" in rule and len(value) > rule["max"]:
+                errors.append(f"{where} longer than {rule['max']} characters")
+            if "choices" in rule and value not in rule["choices"]:
+                errors.append(f"{where} must be one of {rule['choices']}")
+        if isinstance(value, list):
+            if len(value) < rule.get("min_items", 0) or len(value) > rule.get("max_items", 99):
+                errors.append(f"{where} must have {rule.get('min_items', 0)}-{rule.get('max_items', 99)} items")
+            for i, item in enumerate(value):
+                if "item" in rule:
+                    _check_shape(item, rule["item"], f"{where}[{i}]", errors)
+                elif "item_type" in rule:
+                    if not isinstance(item, rule["item_type"]):
+                        errors.append(f"{where}[{i}] must be {rule['item_type'].__name__}")
+                    elif len(item) > rule.get("item_max", 10_000):
+                        errors.append(f"{where}[{i}] too long")
+
+
+def validate(role, output, metrics, names=(), probability=None):
+    """-> list of problems (empty = OK to show)."""
+    errors = []
+    _check_shape(output, SCHEMAS[role], "", errors)
+    if errors:
+        return errors
+    allowed = allowed_numbers(metrics, names)
+    for text in _texts(output):
+        lowered = text.lower()
+        for word in BANNED:
+            if re.search(r"(?<![a-z])" + re.escape(word) + r"(?![a-z])", lowered):
+                errors.append(f"banned wording: {word!r}")
+        for raw in _NUMBER.findall(text):
+            n = _norm(raw)
+            if n is not None and n not in allowed:
+                errors.append(f"number {raw!r} was not supplied by the model")
+    for list_key in ("key_drivers", "supported_diagnostics"):
+        for item in output.get(list_key, []) or []:
+            if item.get("metric_id") not in metrics:
+                errors.append(f"unknown metric_id {item.get('metric_id')!r}")
+    if role == "reasoner" and probability is not None:
+        expected = band_word(probability)
+        if output["confidence_words"] != expected:
+            errors.append(f"confidence_words must be {expected!r} for {probability:.1%}")
+    return sorted(set(errors))
+
+
+def template_reasoning(selection_name, probability, metrics, missing=()):
+    """Plain fallback when the AI is off or its output failed validation. Uses only supplied numbers."""
+    word = band_word(probability)
+    drivers = [{"metric_id": mid, "direction": "neutral",
+                "plain_text": f"{mid.replace('_', ' ')}: {spec['value'] * 100:.1f}%" if spec.get("kind") == "probability"
+                else f"{mid.replace('_', ' ')}: {spec['value']:.1f}"}
+               for mid, spec in list(metrics.items())[:3]]
+    return {"summary": f"Model probability for {selection_name}: {probability * 100:.1f}% ({word}). "
+                       "Automatic summary (no AI explanation available).",
+            "key_drivers": drivers or [{"metric_id": "none", "direction": "neutral", "plain_text": "no metrics"}],
+            "risks": ["Single-game outcomes vary a lot; one result proves nothing."],
+            "why_this_line": "Line taken from the market when available, otherwise a standard line.",
+            "value_note": "See the value view for price and edge after fees.",
+            "confidence_words": word, "unknowns": list(missing)[:6]}
