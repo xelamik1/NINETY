@@ -221,6 +221,42 @@ def ratings_update(ctx, args):
     return "\n".join(lines)
 
 
+@command("watch-lineups", "On a game day, keep checking until every game's starters are confirmed (or projected).",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+          (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"}),
+          (("--once",), {"action": "store_true", "help": "one round only (no waiting)"}),
+          (("--cutoff-minutes",), {"type": int, "default": 10, "help": "project starters this many minutes before tip (1-60)"})])
+def watch_lineups(ctx, args, sleep=None, clock=None):
+    import time
+    from datetime import date, datetime, timedelta, timezone
+    from .eastern import today_eastern
+    from .sports.nba import lineups
+    day = args.date or today_eastern()
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise ValueError("--date must be YYYY-MM-DD") from None
+    if not 1 <= args.cutoff_minutes <= 60:
+        raise ValueError("--cutoff-minutes must be 1-60")
+    sleep = sleep or time.sleep
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    state, rounds = {}, 0
+    while True:
+        report = lineups.poll(ctx.store, ctx.run, day, state, now=clock(),
+                              cutoff=timedelta(minutes=args.cutoff_minutes))
+        rounds += 1
+        wait = lineups.next_wait(report, clock())
+        if args.once or wait is None:
+            break
+        print(f"[{clock().strftime('%H:%M')} UTC] round {rounds} done; next check in {int(wait // 60)} min", flush=True)
+        sleep(wait)
+    ctx.run.count("rounds", rounds)
+    text = f"Starters {day} after {rounds} round(s):\n" + lineups.coverage(report)
+    if ctx.run.errors:
+        text += "\nProblems:\n" + "\n".join("  - " + e for e in ctx.run.errors[:30])
+    return text
+
+
 def _fmt_metrics(name, m):
     if not m or not m.get("n"):
         return f"  {name:<26} n=0"

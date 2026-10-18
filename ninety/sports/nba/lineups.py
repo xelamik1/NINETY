@@ -1,0 +1,192 @@
+"""Starters for every NBA game, confirmed or clearly marked as projected.
+
+ESPN publishes starters in the game summary shortly before tip-off. `poll()` checks
+each upcoming game from 90 minutes before tip and stores the starters the moment they
+appear. If they change later (a late scratch), a new snapshot is stored; the old one
+stays, so we always know what was known when.
+
+A team counts as CONFIRMED only with exactly 5 starters. Fewer = not confirmed yet.
+
+If a game reaches its cutoff (default 10 minutes before tip) without confirmed
+starters, we store a PROJECTION: that team's starters from its previous game minus
+anyone listed Out or Doubtful in the latest injury snapshot. It is labelled
+`projected_starting` / `ninety_projection` and never mixed with confirmed rows. We
+never invent a replacement: if only 4 are left, the projection says "4 of 5".
+"""
+from datetime import datetime, timedelta, timezone
+from ... import details, providers
+from . import availability, slate, teams
+
+WATCH_FROM = timedelta(minutes=90)
+DEFAULT_CUTOFF = timedelta(minutes=10)
+INJURY_EVERY = timedelta(minutes=30)
+CONFIRMED = "starting"
+PROJECTED = "projected_starting"
+PROJECTION_SOURCE = "ninety_projection"
+OUT_STATUSES = ("out", "doubtful")
+
+
+def _instant(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _tip(game):
+    return _instant(game["scheduled_at"])
+
+
+def latest_starters(store, game_id, team_id, status=CONFIRMED):
+    """Most recent starter snapshot for one team in one game -> (set of player_ids, observed_at) or (set(), None)."""
+    rows = store.select("availability", {"game_id": game_id, "team_id": team_id, "status": status},
+                        order_by="observed_at", descending=True, limit=50)
+    if not rows:
+        return set(), None
+    newest = rows[0]["observed_at"]
+    return {r["player_id"] for r in rows if r["observed_at"] == newest}, newest
+
+
+def _summary_url(game):
+    return details.detail_endpoint({"provider_event_id": game["game_id"].rsplit(":", 1)[-1], "league": "NBA"})[1]
+
+
+def check_game(store, run, game, fetch, observed_at):
+    """Fetch one summary; store starters per team if exactly 5 and changed. -> {team_id: 'confirmed'|'partial'|'none'}."""
+    response = fetch(_summary_url(game))
+    if response["status"] != "ok":
+        run.error(f"{game['game_id']}: summary {response['status']} ({response['error_code']})")
+        return {}
+    try:
+        players, rows = availability.parse_lineup(response["body"], game, observed_at)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        run.error(f"{game['game_id']}: lineup rejected ({exc})")
+        return {}
+    result = {}
+    for team_id in (game["home_id"], game["away_id"]):
+        team_rows = [r for r in rows if r["team_id"] == team_id]
+        if len(team_rows) != 5:
+            result[team_id] = "partial" if team_rows else "none"
+            if team_rows:
+                run.error(f"{game['game_id']}: {teams.team(team_id).abbrev} lists {len(team_rows)} starters, "
+                          "not 5; not treated as confirmed")
+            continue
+        current, _ = latest_starters(store, game["game_id"], team_id)
+        new_set = {r["player_id"] for r in team_rows}
+        if new_set != current:
+            availability._ensure_players(store, [p for p in players if p["last_team_id"] == team_id])
+            store.insert("availability", team_rows)
+            run.count("starter_snapshots", 1)
+            if current:
+                run.count("starter_changes", 1)
+        result[team_id] = "confirmed"
+    return result
+
+
+def _previous_game(store, team_id, before):
+    candidates = []
+    for side in ("home_id", "away_id"):
+        candidates += store.select("games", {side: team_id, "status": "final"}, order_by="scheduled_at",
+                                   descending=True, limit=20)
+    earlier = [g for g in candidates if _instant(g["scheduled_at"]) < before]
+    return max(earlier, key=lambda g: _instant(g["scheduled_at"])) if earlier else None
+
+
+def _ruled_out(store, team_id, as_of):
+    """Players listed Out/Doubtful in the newest injury snapshot taken before `as_of`."""
+    markers = [m for m in store.select("availability", {"team_id": team_id, "status": "team_snapshot"},
+                                       order_by="observed_at", descending=True, limit=20)
+               if _instant(m["observed_at"]) <= as_of]
+    if not markers:
+        return set(), None
+    snapshot = markers[0]["observed_at"]
+    rows = store.select("availability", {"team_id": team_id, "observed_at": snapshot}, limit=200)
+    return {r["player_id"] for r in rows if r["status"] in OUT_STATUSES and r["player_id"]}, snapshot
+
+
+def project(store, run, game, team_id, observed_at):
+    """Store a labelled projection for a team without confirmed starters. Returns the row count."""
+    now = _instant(observed_at)
+    prev = _previous_game(store, team_id, _tip(game))
+    if prev is None:
+        run.error(f"{game['game_id']}: no previous game for {teams.team(team_id).abbrev}; no projection possible")
+        return 0
+    logs = store.select("player_game_logs", {"game_id": prev["game_id"], "team_id": team_id}, limit=100)
+    last_starters = {r["player_id"] for r in logs if r["starter"] is True}
+    out, snapshot = _ruled_out(store, team_id, now)
+    keep = sorted(last_starters - out)
+    removed = sorted(last_starters & out)
+    rows = [{"id": f"avail:proj:{game['game_id']}:{team_id}:{pid}:{observed_at}", "league_id": "NBA",
+             "game_id": game["game_id"], "player_id": pid, "team_id": team_id, "status": PROJECTED,
+             "detail": "previous game's starters minus Out/Doubtful", "source": PROJECTION_SOURCE,
+             "source_published_at": None, "observed_at": observed_at,
+             "raw": {"based_on_game": prev["game_id"], "removed_out_or_doubtful": removed,
+                     "injury_snapshot": snapshot, "count": len(keep), "complete": len(keep) == 5}}
+            for pid in keep]
+    if rows:
+        store.insert("availability", rows)
+    run.count("projections", 1)
+    if len(keep) != 5:
+        run.error(f"{game['game_id']}: projected {teams.team(team_id).abbrev} starters are {len(keep)} of 5 "
+                  f"(last game had {len(last_starters)}, removed {len(removed)}); not filled in")
+    return len(rows)
+
+
+def poll(store, run, day, state, fetch=providers.fetch_json, now=None, cutoff=DEFAULT_CUTOFF):
+    """One round over the day's games. `state` (dict) persists between rounds. Returns status per game."""
+    now = now or datetime.now(timezone.utc)
+    observed_at = now.isoformat()
+    last_injuries = state.get("last_injuries")
+    if last_injuries is None or now - last_injuries >= INJURY_EVERY:
+        availability.pull_injuries(store, run, fetch=fetch, now=now)
+        state["last_injuries"] = now
+    games = slate.pull(store, run, day, fetch=fetch, now=now, standings=False)
+    report = state.setdefault("report", {})
+    for game in games:
+        gid, tip = game["game_id"], _tip(game)
+        entry = report.setdefault(gid, {"game": game, "teams": {}})
+        entry["game"] = game
+        if game["status"] != "scheduled" or now >= tip:
+            entry["done"] = True
+            continue
+        if now < tip - WATCH_FROM:
+            continue
+        for team_id, status in check_game(store, run, game, fetch, observed_at).items():
+            team = entry["teams"].setdefault(team_id, {})
+            if status == "confirmed" and "confirmed_at" not in team:
+                team["confirmed_at"] = now
+            team["last"] = status
+        if now >= tip - cutoff:
+            for team_id in (game["home_id"], game["away_id"]):
+                team = entry["teams"].setdefault(team_id, {})
+                if "confirmed_at" not in team and "projected_at" not in team:
+                    project(store, run, game, team_id, observed_at)
+                    team["projected_at"] = now
+    return report
+
+
+def next_wait(report, now):
+    """Seconds until the next round: 2 min inside T-30 of any open game, else 5 min; None when all have tipped."""
+    open_tips = [_tip(e["game"]) for e in report.values() if not e.get("done") and _tip(e["game"]) > now]
+    if not open_tips:
+        return None
+    soonest = min(open_tips)
+    if soonest - now > WATCH_FROM + timedelta(minutes=5):
+        return min(1800, (soonest - WATCH_FROM - now).total_seconds())   # sleep until the watch window opens
+    return 120 if soonest - now <= timedelta(minutes=30) else 300
+
+
+def coverage(report):
+    """Plain-text table: per game and team, confirmed (how long before tip) / projected / missing."""
+    lines = []
+    for entry in sorted(report.values(), key=lambda e: e["game"]["scheduled_at"]):
+        g = entry["game"]
+        parts = []
+        for team_id in (g["away_id"], g["home_id"]):
+            t = entry["teams"].get(team_id, {})
+            if "confirmed_at" in t:
+                mins = int((_tip(g) - t["confirmed_at"]).total_seconds() // 60)
+                parts.append(f"{teams.team(team_id).abbrev} confirmed {mins} min before tip")
+            elif "projected_at" in t:
+                parts.append(f"{teams.team(team_id).abbrev} PROJECTED (not confirmed)")
+            else:
+                parts.append(f"{teams.team(team_id).abbrev} not checked yet")
+        lines.append(f"  {teams.team(g['away_id']).abbrev} @ {teams.team(g['home_id']).abbrev}: " + "; ".join(parts))
+    return "\n".join(lines) or "  no games"
