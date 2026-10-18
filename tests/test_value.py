@@ -1,0 +1,131 @@
+"""Value view (roadmap B4 = P3.2). Hand-made forecasts and prices, no network."""
+from datetime import datetime, timedelta, timezone
+import unittest
+from ninety.run import value
+from ninety.sports.nba import teams
+from ninety.store.local import LocalStore
+
+TIP = datetime(2026, 10, 21, 23, 0, tzinfo=timezone.utc)
+MADE = TIP - timedelta(hours=3)
+GAME = {"game_id": "espn:nba:game:9", "home_id": "nba:team:NYK", "away_id": "nba:team:PHI"}
+
+
+def fc(n, market, selection, prob, line=None, role="published", made=MADE, missing=()):
+    return {"forecast_id": f"fc{n}", "game_id": GAME["game_id"], "league_id": "NBA", "horizon": "pregame_t180",
+            "market_type": market, "selection": selection, "line": line, "probability": prob,
+            "model_version": "elo-x", "inputs": {"role": role, "model_status": "default"}, "inputs_hash": "h",
+            "missing": list(missing), "cutoff_at": made.isoformat(), "made_at": made.isoformat(),
+            "scheduled_at": TIP.isoformat()}
+
+
+def price(n, venue, market, selection, yes_bid, yes_ask, line=None, observed=MADE - timedelta(minutes=5)):
+    return {"id": f"p{n}", "venue": venue, "instrument": f"I{n}", "league_id": "NBA", "game_id": GAME["game_id"],
+            "match_status": "matched", "market_type": market, "selection": selection, "line": line,
+            "yes_bid": yes_bid, "yes_ask": yes_ask,
+            "no_bid": None if yes_ask is None else round(1 - yes_ask, 4),
+            "no_ask": None if yes_bid is None else round(1 - yes_bid, 4), "observed_at": observed.isoformat()}
+
+
+class FeeTest(unittest.TestCase):
+    def test_kalshi_fee(self):
+        self.assertAlmostEqual(value.kalshi_fee(0.50), 0.02)    # 0.07*0.25 = 0.0175 -> 2 cents
+        self.assertAlmostEqual(value.kalshi_fee(0.90), 0.01)    # 0.0063 -> 1 cent
+        self.assertAlmostEqual(value.kalshi_fee(0.50, contracts=100), 1.75 / 100)
+
+
+class ValueViewTest(unittest.TestCase):
+    def setUp(self):
+        self.store = LocalStore()
+        self.store.upsert("teams", teams.store_rows())
+        self.store.insert("model_versions", {"version_id": "elo-x", "league_id": "NBA", "kind": "elo",
+                                             "params": {}, "status": "challenger"})
+
+    def tearDown(self):
+        self.store.close()
+
+    def view(self, as_of=None, min_edge=0.03):
+        return value.value_view(self.store, [GAME], as_of=as_of, min_edge=min_edge)
+
+    def test_candidate_needs_edge_after_fee(self):
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.62),
+                                        fc(2, "moneyline", GAME["away_id"], 0.38)])
+        self.store.insert("price_snapshots", [price(1, "kalshi", "moneyline", GAME["home_id"], 0.55, 0.57),
+                                              price(2, "kalshi", "moneyline", GAME["away_id"], 0.42, 0.44)])
+        likely, picks, passes = self.view()
+        self.assertEqual(len(picks), 1)
+        best = picks[0]["best"]
+        self.assertAlmostEqual(best["edge"], 0.62 - 0.57 - 0.02)
+        self.assertEqual(passes[0]["reasons"], ["edge_below_threshold"])
+        self.assertEqual(likely[0]["forecast"]["selection"], GAME["home_id"])
+
+    def test_zero_picks_is_valid(self):
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.55)])
+        self.store.insert("price_snapshots", price(1, "kalshi", "moneyline", GAME["home_id"], 0.54, 0.56))
+        _, picks, passes = self.view()
+        self.assertEqual(picks, [])
+        self.assertIn("edge_below_threshold", passes[0]["reasons"])
+
+    def test_no_price_empty_book_wide_spread(self):
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.80),
+                                        fc(2, "total", "over", 0.70, line=220.5),
+                                        fc(3, "total", "under", 0.70, line=230.5)])
+        self.store.insert("price_snapshots", [price(2, "kalshi", "total", "over", None, None, line=220.5),
+                                              price(3, "kalshi", "total", "over", 0.20, 0.45, line=230.5)])
+        _, picks, passes = self.view()
+        reasons = {p["forecast"]["forecast_id"]: p["reasons"] for p in passes}
+        self.assertEqual(reasons["fc1"], ["no_price"])
+        self.assertEqual(reasons["fc2"], ["empty_book"])
+        self.assertIn("wide_spread", reasons["fc3"])        # under via NO side: ask 0.80, bid 0.55
+        self.assertEqual(picks, [])
+
+    def test_under_uses_no_side_and_spread_handicap(self):
+        self.store.insert("forecasts", [fc(1, "total", "under", 0.60, line=226.5),
+                                        fc(2, "spread", GAME["home_id"], 0.60, line=-4.5)])
+        self.store.insert("price_snapshots", [price(1, "kalshi", "total", "over", 0.50, 0.52, line=226.5),
+                                              price(2, "kalshi", "spread", GAME["home_id"], 0.48, 0.50, line=4.5)])
+        _, picks, _ = self.view()
+        asks = {p["forecast"]["forecast_id"]: p["best"]["ask"] for p in picks}
+        self.assertAlmostEqual(asks["fc1"], 0.50)            # NO ask = 1 - YES bid
+        self.assertAlmostEqual(asks["fc2"], 0.50)            # "wins by more than 4.5" == -4.5
+
+    def test_polymarket_other_team_is_no_side_and_fee_flagged(self):
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["away_id"], 0.50)])
+        self.store.insert("price_snapshots", price(1, "polymarket_us", "moneyline", GAME["home_id"], 0.55, 0.56))
+        _, picks, _ = self.view()
+        self.assertAlmostEqual(picks[0]["best"]["ask"], 0.45)
+        self.assertIn("fee_unknown", picks[0]["reasons"])
+
+    def test_prices_after_the_moment_are_ignored(self):
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.62)])
+        self.store.insert("price_snapshots", price(1, "kalshi", "moneyline", GAME["home_id"], 0.40, 0.42,
+                                                   observed=MADE + timedelta(minutes=30)))
+        _, picks, passes = self.view()                      # default moment = made_at
+        self.assertEqual(passes[0]["reasons"], ["no_price"])
+        _, picks, _ = self.view(as_of=MADE + timedelta(hours=1))
+        self.assertEqual(len(picks), 1)
+
+    def test_one_candidate_per_bet_and_shadow_ignored(self):
+        self.store.insert("forecasts", [fc(1, "total", "under", 0.60, line=224.5), fc(2, "total", "under", 0.62, line=226.5),
+                                        fc(3, "moneyline", GAME["home_id"], 0.90, role="shadow")])
+        self.store.insert("price_snapshots", [price(1, "kalshi", "total", "over", 0.50, 0.52, line=224.5),
+                                              price(2, "kalshi", "total", "over", 0.50, 0.52, line=226.5)])
+        _, picks, passes = self.view()
+        self.assertEqual([p["forecast"]["line"] for p in picks], [226.5])
+        self.assertTrue(any("same_bet_other_line" in p["reasons"] for p in passes))
+        self.assertFalse(any(p["forecast"]["forecast_id"] == "fc3" for p in picks + passes))
+
+    def test_starters_unconfirmed_flagged_not_blocking(self):
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.62, missing=["home: starters unknown"])])
+        self.store.insert("price_snapshots", price(1, "kalshi", "moneyline", GAME["home_id"], 0.50, 0.52))
+        _, picks, _ = self.view()
+        self.assertIn("starters_unconfirmed", picks[0]["reasons"])
+
+    def test_latest_forecast_per_bet_is_used(self):
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.50),
+                                        fc(2, "moneyline", GAME["home_id"], 0.65, made=MADE + timedelta(hours=1))])
+        likely, _, _ = self.view(as_of=MADE + timedelta(hours=2))
+        self.assertEqual(likely[0]["forecast"]["forecast_id"], "fc2")
+
+
+if __name__ == "__main__":
+    unittest.main()
