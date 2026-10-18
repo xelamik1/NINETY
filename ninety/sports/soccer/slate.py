@@ -174,10 +174,14 @@ def record_rows(body, competition, observed_at):
     return rows, unmatched
 
 
-def pull(store, run, competition, day, fetch=providers.fetch_json, now=None, standings=True):
+def pull(store, run, competition, day, fetch=providers.fetch_json, now=None, standings=True, outcome=None):
+    """`outcome` (dict, optional) gets scoreboard_ok = True/False, so a backfill can tell an empty
+    day from a failed request."""
     observed_at = (now or datetime.now(timezone.utc)).isoformat()
     games = []
     response = fetch(scoreboard_url(competition, day))
+    if outcome is not None:
+        outcome["scoreboard_ok"] = False
     if response["status"] != "ok":
         run.error(f"{competition} scoreboard {response['status']} ({response['error_code']})")
     else:
@@ -194,6 +198,8 @@ def pull(store, run, competition, day, fetch=providers.fetch_json, now=None, sta
             new, same = _insert_changed(store, "games", games, ("game_id",), GAME_FIELDS)
             run.count("games_new", new)
             run.count("games_unchanged", same)
+            if outcome is not None:
+                outcome["scoreboard_ok"] = True
             for item in unmatched:
                 run.error(f"unmatched club: {item}")
             for item in problems:

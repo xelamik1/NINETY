@@ -144,8 +144,8 @@ def pull_boxscores(ctx, args):
 
 
 @command("backfill", "Load past seasons' games + box scores, a chunk per run (resumes where it stopped).",
-         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
-          (("--season",), {"required": True, "help": "2024-25 or 2025-26"}),
+         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER, "help": "league"}),
+          (("--season",), {"required": True, "help": "2024-25 or 2025-26 (MLS: 2025 or 2026)"}),
           (("--max-requests",), {"type": int, "default": 300, "help": "ESPN requests this run (1-1500)"}),
           (("--delay",), {"type": float, "default": 1.0, "help": "seconds between requests (0.5-10)"})])
 def backfill_command(ctx, args):
@@ -154,8 +154,14 @@ def backfill_command(ctx, args):
         raise ValueError("--max-requests must be 1-1500")
     if not 0.5 <= args.delay <= 10:
         raise ValueError("--delay must be 0.5-10 seconds")
-    result = backfill.run_season(ctx.store, ctx.run, args.season, max_requests=args.max_requests, delay=args.delay)
-    text = (f"NBA {args.season}: {result['days_done']}/{result['days_total']} game days done, "
+    if args.league in SOCCER:
+        from .sports.soccer import backfill as soccer_backfill
+        result = soccer_backfill.run_season(ctx.store, ctx.run, args.league, args.season,
+                                            max_requests=args.max_requests, delay=args.delay)
+        result.setdefault("boxscores", 0)
+    else:
+        result = backfill.run_season(ctx.store, ctx.run, args.season, max_requests=args.max_requests, delay=args.delay)
+    text = (f"{args.league} {args.season}: {result['days_done']}/{result['days_total']} game days done, "
             f"{result['games']} games, {result['boxscores']} box scores; {result['requests_used']} requests this run. "
             + ("Season COMPLETE." if result["complete"] else "Run again to continue."))
     if ctx.run.errors:
