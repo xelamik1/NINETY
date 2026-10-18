@@ -1,0 +1,181 @@
+"""run-slate: freeze pregame forecasts (the BEFORE slot) for every upcoming game.
+
+Rules kept here:
+- Only before tip-off. A started (or past) game is refused as `not_pregame`.
+- Published numbers come from ONE score grid (the champion totals plug-in, or its default
+  recipe), so moneyline, totals and spreads always agree. Elo's moneyline is frozen too,
+  marked role = "shadow": graded later, never shown as the forecast. That is how any
+  challenger model gets a fair live test.
+- Lines: Kalshi's own total/spread lines when we've stored them for the game, else
+  standard lines around the expectation.
+- A forecast row is never changed. Re-running with the same inputs writes nothing;
+  new inputs (an injury update, confirmed starters) add new rows with a new made_at.
+- `inputs` records exactly what the model saw (compact: history size + fingerprint,
+  availability, rest, model version), and `missing` lists what it didn't know.
+"""
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+from ..features.nba import game_packet
+from ..models import plugins
+from ..models.joint import grid_from
+from ..sports.nba import slate, teams
+
+HORIZONS = ((timedelta(minutes=20), "pregame_t15"), (timedelta(minutes=75), "pregame_t60"),
+            (timedelta(hours=4), "pregame_t180"))
+
+
+def horizon_for(minutes_to_tip):
+    for limit, name in HORIZONS:
+        if minutes_to_tip <= limit:
+            return name
+    return "pregame_early"
+
+
+def _instant(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _hash(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def ensure_registered(store, chosen, league_id="NBA"):
+    """forecasts.model_version must point at a model_versions row; register default recipes once."""
+    if store.get("model_versions", {"version_id": chosen["version_id"]}) is not None:
+        return
+    params = chosen["params"]
+    store.insert("model_versions", {
+        "version_id": chosen["version_id"], "league_id": league_id, "kind": chosen["plugin"].kind,
+        "params": params.as_dict(), "training": {"note": "default recipe, not fitted (registered by run-slate)"},
+        "metrics": {}, "status": "challenger"})
+
+
+def market_lines(store, game):
+    """Kalshi total / spread lines stored for this game -> {"total": [...], "spread": [(team_id, line)]}."""
+    rows = store.select("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi",
+                                            "match_status": "matched"}, limit=1000)
+    totals = sorted({r["line"] for r in rows if r["market_type"] == "total" and r["line"] is not None})
+    spreads = sorted({(r["selection"], r["line"]) for r in rows if r["market_type"] == "spread" and r["line"]})
+    return {"total": totals, "spread": spreads}
+
+
+def standard_lines(dist):
+    centre = round(dist.total)
+    totals = [centre + d + 0.5 for d in (-10, -5, 0, 5, 10)]
+    margin = round(dist.margin)
+    spreads = [("home", -(margin + d) - 0.5) for d in (-4, 0, 4)]
+    return totals, spreads
+
+
+def compact_inputs(packet, chosen, role):
+    history = packet["history"]
+    return {"role": role, "model_version": chosen["version_id"], "model_status": chosen["status"],
+            "cutoff": packet["cutoff"], "history_games": len(history),
+            "history_last_game": history[-1]["game_id"] if history else None,
+            "history_fingerprint": _hash([(g["game_id"], g["home_score"], g["away_score"]) for g in history])[:16],
+            "availability": packet["availability"], "rest_days": packet["rest_days"],
+            "neutral_site": packet.get("neutral_site")}
+
+
+def _row(game, packet, chosen, role, horizon, market_type, selection, line, probability, push, distribution,
+         now, run_id):
+    inputs = compact_inputs(packet, chosen, role)
+    # The fingerprint covers WHAT the model saw, not WHEN: the clock alone must not create new rows.
+    inputs_hash = _hash({k: v for k, v in inputs.items() if k != "cutoff"})
+    key = [game["game_id"], market_type, selection, line, chosen["version_id"], horizon, inputs_hash]
+    return {"forecast_id": "fc:" + _hash(key)[:32], "run_id": run_id, "game_id": game["game_id"],
+            "league_id": game["league_id"], "horizon": horizon, "market_type": market_type, "selection": selection,
+            "player_id": None, "line": line, "probability": round(min(max(probability, 0.0), 1.0), 6),
+            "push_probability": round(push, 6) if push is not None else None, "distribution": distribution,
+            "model_version": chosen["version_id"], "inputs": inputs, "inputs_hash": inputs_hash,
+            "missing": packet["missing"], "decision": "research", "pass_reasons": [],
+            "cutoff_at": packet["cutoff"], "made_at": now.isoformat(), "scheduled_at": game["scheduled_at"]}
+
+
+def forecast_game(store, game, now, run_id, observations=None, log_rows=None):
+    """-> list of forecast rows for one game (not yet stored)."""
+    packet = game_packet(store, game, now, observations=observations, log_rows=log_rows)
+    horizon = horizon_for(_instant(game["scheduled_at"]) - now)
+    dist, totals_choice = plugins.predict(store, "totals", packet)
+    win, elo_choice = plugins.predict(store, "elo", packet)
+    for chosen in (totals_choice, elo_choice):
+        ensure_registered(store, chosen, game["league_id"])
+    grid = grid_from(dist)
+    summary = {"home_mean": round(dist.home_mean, 2), "away_mean": round(dist.away_mean, 2),
+               "total_sd": dist.total_sd, "margin_sd": dist.margin_sd, "family": dist.family,
+               "notes": list(dist.notes)}
+    rows = []
+    add = lambda *a: rows.append(_row(game, packet, *a, now, run_id))
+    p_home = grid.p_home_win()
+    add(totals_choice, "published", horizon, "moneyline", game["home_id"], None, p_home, None, summary)
+    add(totals_choice, "published", horizon, "moneyline", game["away_id"], None, 1 - p_home, None, summary)
+    add(elo_choice, "shadow", horizon, "moneyline", game["home_id"], None, win.home, None, None)
+    add(elo_choice, "shadow", horizon, "moneyline", game["away_id"], None, win.away, None, None)
+    lines = market_lines(store, game)
+    std_totals, std_spreads = standard_lines(dist)
+    for line in lines["total"] or std_totals:
+        over, under, push = grid.total(line)
+        add(totals_choice, "published", horizon, "total", "over", float(line), over, push, summary)
+        add(totals_choice, "published", horizon, "total", "under", float(line), under, push, summary)
+    # Kalshi spread "team wins by more than X" == that team at handicap -X
+    spreads = [(team_id, -float(x)) for team_id, x in lines["spread"]] or \
+              [(game["home_id"], float(h)) for _, h in std_spreads]
+    for team_id, handicap in spreads:
+        side = "home" if team_id == game["home_id"] else "away"
+        cover, _, push = grid.spread(side, handicap)
+        add(totals_choice, "published", horizon, "spread", team_id, handicap, cover, push, summary)
+    return rows
+
+
+def run_slate(store, run, day, now=None, fetch=None):
+    """Forecast every scheduled game on `day`. Returns (stored rows, refused games)."""
+    now = now or datetime.now(timezone.utc)
+    games = slate.pull(store, run, day, now=now, standings=False, **({"fetch": fetch} if fetch else {}))
+    observations = store.select_all("games", {"league_id": "NBA"}, order_by="observed_at")
+    log_rows = store.select_all("player_game_logs", order_by="observed_at")
+    all_rows, refused = [], []
+    for game in games:
+        if game["status"] != "scheduled" or now >= _instant(game["scheduled_at"]):
+            refused.append(game)
+            run.count("not_pregame", 1)
+            continue
+        try:
+            rows = forecast_game(store, game, now, run.run_id, observations, log_rows)
+        except ValueError as exc:
+            run.error(f"{game['game_id']}: not forecast ({exc})")
+            continue
+        # Same forecast already frozen (same game, market, line, model, horizon, inputs): keep the
+        # original row and its original made_at; never rewrite it.
+        known = store.get_many("forecasts", [r["forecast_id"] for r in rows])
+        fresh = [r for r in rows if r["forecast_id"] not in known]
+        new = store.insert("forecasts", fresh) if fresh else 0
+        run.count("forecasts_new", new)
+        run.count("forecasts_unchanged", len(rows) - new)
+        run.count("games_forecast", 1)
+        all_rows.extend(rows)
+    return all_rows, refused
+
+
+def describe(rows, refused):
+    if not rows and not refused:
+        return "No games to forecast."
+    lines = []
+    by_game = {}
+    for r in rows:
+        by_game.setdefault(r["game_id"], []).append(r)
+    for game_id, items in by_game.items():
+        pub_ml = {r["selection"]: r for r in items if r["market_type"] == "moneyline" and r["inputs"]["role"] == "published"}
+        shadow = {r["selection"]: r for r in items if r["market_type"] == "moneyline" and r["inputs"]["role"] == "shadow"}
+        any_row = items[0]
+        dist = any_row["distribution"] or {}
+        home_id, away_id = [r["selection"] for r in items if r["market_type"] == "moneyline"][:2]  # home first
+        total = dist.get("home_mean", 0) + dist.get("away_mean", 0)
+        lines.append(f"  {teams.team(away_id).abbrev} @ {teams.team(home_id).abbrev} [{any_row['horizon']}]: "
+                     f"{teams.team(home_id).abbrev} {pub_ml[home_id]['probability']:.1%} to win "
+                     f"(Elo shadow {shadow[home_id]['probability']:.1%}); expected total {total:.1f}; "
+                     f"{len(items)} rows; missing: {len(any_row['missing'])}")
+    for g in refused:
+        lines.append(f"  {teams.team(g['away_id']).abbrev} @ {teams.team(g['home_id']).abbrev}: not forecast "
+                     f"(not_pregame: {g['status']})")
+    return "\n".join(lines)
