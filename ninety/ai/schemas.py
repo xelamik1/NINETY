@@ -30,4 +30,21 @@ REVIEWER = {
     "not_inferable": {"type": list, "required": True, "max_items": 6, "item_type": str, "item_max": 200},
 }
 
-SCHEMAS = {"reasoner": REASONER, "reviewer": REVIEWER}
+# R5 — conclusion writer: drafts lessons + experiments from segment stats; cannot set a lesson's status.
+CONCLUSION_WRITER = {
+    "lesson_drafts": {"type": list, "required": True, "max_items": 5,
+                      "item": {"statement": {"type": str, "required": True, "max": 240},
+                               "scope": {"type": str, "required": True,
+                                         "choices": ("league", "market", "team", "player")},
+                               "scope_key": {"type": str, "required": True, "max": 64},
+                               "evidence_refs": {"type": list, "required": True, "min_items": 1, "max_items": 6,
+                                                 "item_type": str, "item_max": 64},
+                               "proposed_test": {"type": str, "required": True, "max": 240}}},
+    "experiment_proposals": {"type": list, "required": True, "max_items": 3,
+                             "item": {"hypothesis": {"type": str, "required": True, "max": 240},
+                                      "design": {"type": str, "required": True, "max": 300},
+                                      "evidence_refs": {"type": list, "required": True, "min_items": 1,
+                                                        "max_items": 6, "item_type": str, "item_max": 64}}},
+}
+
+SCHEMAS = {"reasoner": REASONER, "reviewer": REVIEWER, "conclusion_writer": CONCLUSION_WRITER}

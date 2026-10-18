@@ -70,6 +70,17 @@ class ValidateTest(unittest.TestCase):
         review["hypotheses"][0]["claim"] = "Pace was 12 possessions higher."
         self.assertTrue(validate("reviewer", review, METRICS))
 
+    def test_conclusion_writer_refs(self):
+        out = {"lesson_drafts": [{"statement": "Home favourites on back-to-backs were overrated.", "scope": "league",
+                                  "scope_key": "NBA", "evidence_refs": ["seg-b2b-home-fav"],
+                                  "proposed_test": "Check the same segment on later games."}],
+               "experiment_proposals": []}
+        self.assertEqual(validate("conclusion_writer", out, METRICS, refs=["seg-b2b-home-fav"]), [])
+        out["lesson_drafts"][0]["evidence_refs"] = ["made-up-segment"]
+        self.assertIn("unknown evidence ref 'made-up-segment'", validate("conclusion_writer", out, METRICS, refs=["x"]))
+        out["lesson_drafts"][0]["scope"] = "planet"
+        self.assertTrue(validate("conclusion_writer", out, METRICS))
+
     def test_template_always_valid(self):
         out = template_reasoning("Detroit Pistons", 0.536, METRICS, ["home: starters unknown"])
         self.assertEqual(validate("reasoner", out, METRICS, NAMES, 0.536), [])

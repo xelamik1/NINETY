@@ -1,0 +1,12 @@
+MARKET: PLAYER POINTS (over / under a line)
+What drives it
+- Minutes x scoring rate. Rate = shot volume (field-goal and free-throw attempts) x efficiency.
+- Points come from two-pointers, three-pointers and free throws; each part varies differently.
+Inputs that matter
+- Projected or confirmed minutes and role (starter or bench); teammates out (more shots available);
+  opponent defence and pace; back-to-back rest risk; blowout risk (fewer minutes).
+Common traps
+- A hot shooting streak overstates the true rate; three-point percentage is very noisy.
+- "Scored over this line in most recent games" ignores whether minutes or role changed.
+- If the player's status is unknown, the whole forecast is uncertain; say so first.
+- A player who does not play usually voids the bet; the packet's settlement notes say how.

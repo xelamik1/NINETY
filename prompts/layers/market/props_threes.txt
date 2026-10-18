@@ -1,0 +1,10 @@
+MARKET: PLAYER THREE-POINTERS MADE (over / under a line)
+What drives it
+- Minutes x three-point attempts x make rate. Attempts are fairly stable; the make rate is very noisy.
+Inputs that matter
+- Minutes and role; attempt volume; opponent's tendency to allow threes; teammates out (more
+  attempts); pace.
+Common traps
+- Short streaks of makes or misses say little about the true make rate.
+- Low lines turn small differences in attempts into big differences in probability.
+- A player who stops starting may lose many attempts.

@@ -1,0 +1,12 @@
+MARKET: MONEYLINE (who wins the game, overtime included)
+What drives it
+- The gap in team strength (ratings), home edge, rest and who is available.
+- The published probability comes from NINETY's score grid; an Elo shadow number may also be in the
+  packet for comparison. They can disagree; say so if they do, and do not pick a side between them.
+Inputs that matter
+- Star availability and confirmed starters; second night of a back-to-back; neutral site.
+Common traps
+- A favourite is not a sure win: even a big favourite loses regularly.
+- "Most likely" is not "good value": the price can already include the edge or more.
+- Last game's result is weak evidence on its own; streaks are mostly noise.
+- Early-season ratings lean on last season; roster changes add uncertainty.

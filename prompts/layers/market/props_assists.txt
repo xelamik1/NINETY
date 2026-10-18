@@ -1,0 +1,11 @@
+MARKET: PLAYER ASSISTS (over / under a line)
+What drives it
+- Minutes x how often the player finishes plays with a pass that leads to a score. It depends on
+  teammates actually making shots.
+Inputs that matter
+- Minutes and role as primary or secondary ball-handler; other ball-handlers out (more
+  creation for him) or back (less); team shooting quality; pace.
+Common traps
+- Assists depend on teammates' shooting luck, so they swing more than they seem to.
+- A change in starting lineup can change who brings the ball up.
+- Recent averages from a different role (e.g. while a star was out) can mislead.

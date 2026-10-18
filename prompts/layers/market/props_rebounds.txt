@@ -1,0 +1,11 @@
+MARKET: PLAYER REBOUNDS (over / under a line)
+What drives it
+- Minutes x rebounding share x available rebounds. Available rebounds rise when both teams miss more
+  shots and when pace is high.
+Inputs that matter
+- Minutes and role; position; teammates out (especially other bigs); opponent's offensive rebounding
+  and shooting accuracy; pace.
+Common traps
+- Rebounds are shared: a teammate's return can cut a player's numbers without any change in skill.
+- One big rebounding game is mostly noise.
+- Small-ball lineups and blowouts change who is on the floor.

@@ -1,0 +1,11 @@
+MARKET: SPREAD (a team's margin plus its handicap must be above zero; overtime included)
+What drives it
+- Expected margin and its uncertainty from the score grid, the same grid as the moneyline and total,
+  so the three markets cannot contradict each other.
+Inputs that matter
+- Team strength gap, home edge, rest, availability; how lopsided the game may get.
+Common traps
+- Winning is not covering: a favourite can win by less than the handicap.
+- Whole-number handicaps can push.
+- Late-game fouling and garbage time move final margins in ways the score at the end of the third
+  quarter does not show; margins are noisier than they look.

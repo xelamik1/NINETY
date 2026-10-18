@@ -1,0 +1,11 @@
+MARKET: POINTS + REBOUNDS + ASSISTS (over / under a line)
+What drives it
+- The three stats added together, all depending on the same minutes. Because they share minutes,
+  they move together: a low-minutes night lowers all three.
+Inputs that matter
+- Minutes are the key input; then usage, rebounding share and creation role; teammates out; pace;
+  blowout risk.
+Common traps
+- Adding three separate averages ignores that they rise and fall together with minutes.
+- One stat's hot streak (often points) can make the combined line look easier than it is.
+- If minutes are uncertain, say so before anything else.

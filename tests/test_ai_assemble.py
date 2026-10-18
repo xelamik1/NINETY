@@ -8,8 +8,8 @@ from ninety.store.local import LocalStore
 
 def layer_dir():
     root = Path(tempfile.mkdtemp())
-    files = {"base.md": "BASE rules", "role/reasoner.md": "ROLE reasoner", "sport/nba.md": "SPORT nba",
-             "market/moneyline.md": "MARKET moneyline", "market/total.md": "MARKET total"}
+    files = {"base.txt": "BASE rules", "role/reasoner.txt": "ROLE reasoner", "sport/nba.txt": "SPORT nba",
+             "market/moneyline.txt": "MARKET moneyline", "market/total.txt": "MARKET total"}
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text + "\r\n", encoding="utf-8")       # Windows line endings normalised
@@ -49,7 +49,7 @@ class AssembleTest(unittest.TestCase):
     def test_missing_layer_is_clear(self):
         with self.assertRaises(ValueError) as caught:
             assemble.assemble("reasoner", "nba", "spread", PACKET, layer_dir=self.dir)
-        self.assertIn("market/spread.md", str(caught.exception))
+        self.assertIn("market/spread.txt", str(caught.exception))
 
     def test_lessons_text_sorted_with_ids(self):
         a = assemble.assemble("reasoner", "nba", "moneyline", PACKET, lessons=[lesson(2), lesson(1)], layer_dir=self.dir)

@@ -1,10 +1,10 @@
 """Build the exact prompt an AI call sees, from versioned layers (roadmap P6.3, section 7.2).
 
 System message, in this order (each layer is a file under prompts/layers/):
-    base.md                      shared rules + output discipline
-    role/<role>.md               the job (reasoner, reviewer, ...) + its JSON schema
-    sport/<sport>.md             what matters in this sport
-    market/<market>.md           what drives this market + common traps
+    base.txt                     shared rules + output discipline
+    role/<role>.txt              the job (reasoner, reviewer, ...) + its JSON schema
+    sport/<sport>.txt            what matters in this sport
+    market/<market>.txt          what drives this market + common traps
     confirmed lessons            only status = confirmed AND prompt_injectable, for this
                                  league / market / the game's teams / players
 User message: the frozen data packet as sorted JSON (numbers come only from here).
@@ -28,9 +28,9 @@ def sha(text):
 
 def read_layer(kind, key, layer_dir=None):
     root = Path(layer_dir) if layer_dir else LAYER_DIR
-    path = root / "base.md" if kind == "base" else root / kind / f"{key}.md"
+    path = root / "base.txt" if kind == "base" else root / kind / f"{key}.txt"
     if not path.is_file():
-        raise ValueError(f"prompt layer missing: {'base' if kind == 'base' else kind + '/' + key}.md")
+        raise ValueError(f"prompt layer missing: {'base' if kind == 'base' else kind + '/' + key}.txt")
     text = path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
     if not text:
         raise ValueError(f"prompt layer is empty: {path.name}")

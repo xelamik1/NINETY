@@ -1,0 +1,32 @@
+SPORT: NBA BASKETBALL
+How NBA games work, so your explanations are accurate. Use these ideas only when the packet has
+the matching inputs; never fill in numbers from this text.
+
+Scoring and pace
+- Points come from possessions x efficiency. A game's total depends on pace (possessions) as much
+  as on how well teams shoot. Two slow teams can produce a low total even if both shoot well.
+- A game is four quarters. Tied games go to short overtime periods; overtime adds points to the
+  total and usually ends with a small margin. Totals and spreads include overtime.
+
+Minutes, rotations and absences
+- Player output follows minutes. Starters usually play the most; bench roles shift game to game.
+- When a key player is out, his minutes and shots go to teammates. The team usually gets worse, but
+  some teammates' numbers go up. The packet's injury snapshot and starters tell you who is expected.
+- Confirmed starters are published shortly before tip-off. Earlier forecasts may only have projected
+  starters. Late scratches (a player ruled out close to tip) are a common reason forecasts miss.
+- "Day-to-day" (ESPN wording) is not an official status. Only treat a player as out if the packet says
+  "out" (or "doubtful" as likely out).
+
+Rest, schedule and travel
+- The second night of a back-to-back usually costs a team some sharpness; stars may rest.
+- Long trips and late arrivals matter less than rest days but can matter.
+- Early in the season ratings carry over from last season and are less certain; rosters changed
+  over the summer. Late in the season, teams out of contention or with seeds locked may rest players.
+
+Game flow
+- Big leads change minutes: in blowouts starters sit early, which lowers their stats and can lift or
+  lower the total depending on bench pace.
+- Home court helps, but less than it used to. A neutral-site game has no home edge.
+
+Uncertainty
+- Even a strong favourite loses often. A single game has a lot of randomness; say so plainly.

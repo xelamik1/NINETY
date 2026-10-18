@@ -70,7 +70,7 @@ def _texts(value):
             yield from _texts(item)
     elif isinstance(value, dict):
         for k, item in value.items():
-            if k != "metric_id":
+            if k not in ("metric_id", "evidence_refs", "scope_key"):
                 yield from _texts(item)
 
 
@@ -109,8 +109,8 @@ def _check_shape(obj, schema, path, errors):
                         errors.append(f"{where}[{i}] too long")
 
 
-def validate(role, output, metrics, names=(), probability=None):
-    """-> list of problems (empty = OK to show)."""
+def validate(role, output, metrics, names=(), probability=None, refs=()):
+    """-> list of problems (empty = OK to show). refs: ids the AI may cite in evidence_refs."""
     errors = []
     _check_shape(output, SCHEMAS[role], "", errors)
     if errors:
@@ -129,6 +129,12 @@ def validate(role, output, metrics, names=(), probability=None):
         for item in output.get(list_key, []) or []:
             if item.get("metric_id") not in metrics:
                 errors.append(f"unknown metric_id {item.get('metric_id')!r}")
+    allowed_refs = set(refs)
+    for list_key in ("lesson_drafts", "experiment_proposals"):
+        for item in output.get(list_key, []) or []:
+            for ref in item.get("evidence_refs", []):
+                if ref not in allowed_refs:
+                    errors.append(f"unknown evidence ref {ref!r}")
     if role == "reasoner" and probability is not None:
         expected = band_word(probability)
         if output["confidence_words"] != expected:

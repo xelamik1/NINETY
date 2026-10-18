@@ -1,0 +1,12 @@
+MARKET: GAME TOTAL (combined points of both teams, overtime included; over / under a line)
+What drives it
+- Pace (possessions) and efficiency of both teams, adjusted for the opponent.
+- Overtime adds points; a whole-number line can push (exact tie with the line).
+Inputs that matter
+- Expected total and its spread (standard deviation) from the packet; pace-related metrics.
+- Absences of high-usage scorers or key defenders; back-to-backs; blowout risk (bench minutes).
+Common traps
+- A few recent high-scoring games do not make a high-scoring team; shooting runs regress.
+- Over and under are not symmetric when the line is far from the expected total.
+- The line shown may be the market's or a standard line; use the packet's why-this-line field.
+- A big expected margin can mean garbage time, which can push the total either way.
