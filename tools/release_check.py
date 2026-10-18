@@ -8,7 +8,10 @@ result = subprocess.run(["git", "ls-files", "--cached", "-z"], cwd=root, capture
 paths = [p for p in result.stdout.decode("utf-8").split("\0") if p]
 failures = []
 patterns = [r"\bsk-[A-Za-z0-9_-]{24,}", r"\bAIza[A-Za-z0-9_-]{30,}",
-            r"\bgh[pousr]_[A-Za-z0-9]{30,}", r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"]
+            r"\bgh[pousr]_[A-Za-z0-9]{30,}", r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+            # Supabase: new-style keys, and legacy JWT keys (three base64 parts, first two start with eyJ)
+            r"\bsb_(?:secret|publishable)_[A-Za-z0-9_-]{20,}",
+            r"\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{20,}"]
 private_roots = {"docs", "reports", "archive-private", "runtime", ".tools", "target",
                  "bin", ".codex", ".agents", ".aws", ".venv"}
 private_files = {"AGENTS.md", "tools/bootstrap_evidence.py", "tools/reconcile_inventory.py",

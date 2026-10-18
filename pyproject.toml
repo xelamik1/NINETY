@@ -10,7 +10,11 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-ninety = "ninety.cli:main"
+ninety = "ninety.__main__:main"
+ninety-research = "ninety.cli:main"
 
-[tool.setuptools]
-packages = ["ninety"]
+[tool.setuptools.packages.find]
+include = ["ninety*"]
+
+[tool.setuptools.package-data]
+"ninety.store" = ["schema.sql"]
