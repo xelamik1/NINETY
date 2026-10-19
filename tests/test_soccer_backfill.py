@@ -48,6 +48,7 @@ class RunSeasonTest(unittest.TestCase):
             with RunLog(self.store, "backfill", {}) as run:
                 result = backfill.run_season(self.store, run, "EPL", "2024-25", root=self.root,
                                              max_requests=max_requests, delay=0, fetch=fetch, sleep=lambda s: None)
+        self.run_errors = run.errors
         return run, result, calls
 
     def progress(self):
@@ -69,6 +70,12 @@ class RunSeasonTest(unittest.TestCase):
         self.assertNotIn("2024-08-17", done)
         self.assertNotIn("2024-08-24", done)
         self.assertEqual(run.counts["days_retry_later"], 2)
+
+    def test_old_stuck_game_closes_day_but_recent_one_retries(self):
+        _, _, _ = self.run_backfill({"2024-08-16": "delayed"})                 # 2024 day: long ago
+        done = self.progress()["done"]["2024-08-16"]
+        self.assertEqual(done["unresolved_games"], ["g-2024-08-16"])
+        self.assertTrue(any("left unresolved" in e for e in self.run_errors))
 
     def test_unknown_season(self):
         with RunLog(self.store, "backfill", {}) as run, self.assertRaises(ValueError):

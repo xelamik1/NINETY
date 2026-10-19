@@ -6,7 +6,7 @@ No box scores yet (soccer player props come later), so a day costs one request.
 Calendars: league calendars list each match day; the Champions League lists stages with date
 ranges, which are expanded into every day of each stage.
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import time
 from ... import providers
 from ..nba.backfill import Budget, load_progress, progress_path, save_progress
@@ -20,6 +20,8 @@ for _comp in ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL",
     SEASONS[_comp] = {"2024-25": "2025-01-15", "2025-26": "2026-01-15"}
 SEASONS["ELITESERIEN"] = {"2025": "2025-06-15", "2026": "2026-06-15"}
 VOID = {"postponed", "cancelled"}
+STUCK = {"delayed", "unknown"}       # e.g. an abandoned match ESPN never finalises
+STUCK_AFTER_DAYS = 7
 DAY_RESERVE = 2
 
 
@@ -68,8 +70,17 @@ def run_season(store, run, competition, season, root="runtime", max_requests=300
         outcome = {}
         games = slate.pull(store, run, competition, day, fetch=budget, now=now, standings=False, outcome=outcome)
         finished = all(g["status"] == "final" or g["status"] in VOID for g in games)
-        if outcome.get("scoreboard_ok") and finished:
-            progress["done"][day] = {"games": len(games)}
+        today = (now or datetime.now(timezone.utc)).date()
+        stuck = [g for g in games if g["status"] in STUCK]
+        old_day = (today - date.fromisoformat(day)).days > STUCK_AFTER_DAYS
+        if outcome.get("scoreboard_ok") and (finished or (old_day and all(
+                g["status"] == "final" or g["status"] in VOID or g["status"] in STUCK for g in games))):
+            entry = {"games": len(games)}
+            if stuck and not finished:
+                entry["unresolved_games"] = [g["game_id"] for g in stuck]     # e.g. abandoned: never graded as a result
+                run.error(f"{competition} {day}: {len(stuck)} game(s) still {stuck[0]['status']} after "
+                          f"{STUCK_AFTER_DAYS} days; day closed, game(s) left unresolved")
+            progress["done"][day] = entry
             save_progress(path, progress)
             run.count("days_done", 1)
         else:
