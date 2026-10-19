@@ -32,6 +32,12 @@ def metrics_for(row, game, dist, win, packet, price):
          "margin_sd": {"value": dist["margin_sd"], "kind": "points"}}
     if row["line"] is not None:
         m["line"] = {"value": row["line"], "kind": "points"}
+        # the gap to the line is supplied too, so the AI never has to do arithmetic itself
+        if row["market_type"] == "total":
+            m["expected_minus_line"] = {"value": round(dist["total"] - row["line"], 2), "kind": "points"}
+        elif row["market_type"] == "spread":
+            margin = dist["margin"] if row["selection"] == game["home_id"] else -dist["margin"]
+            m["expected_margin_plus_handicap"] = {"value": round(margin + row["line"], 2), "kind": "points"}
     for side in ("home", "away"):
         rest = packet["rest_days"].get(game[f"{side}_id"])
         if rest is not None:

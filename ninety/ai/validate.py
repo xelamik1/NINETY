@@ -30,36 +30,50 @@ def band_word(probability):
     return "strong"
 
 
-def _norm(text):
-    text = text.strip().lstrip("+").rstrip("%")
+BENCHMARKS = (50.0,)        # "50%" / "50/50" = a coin flip: a reference point, not a claimed fact
+
+
+def _parse(raw):
+    """'53.6%' -> (53.6, 1 decimal, is_percent)"""
+    text = raw.strip().lstrip("+")
+    percent = text.endswith("%")
+    text = text.rstrip("%")
     try:
-        value = float(text)
+        value = abs(float(text))
     except ValueError:
         return None
-    return f"{abs(value):.1f}"
+    decimals = len(text.split(".")[1]) if "." in text else 0
+    return value, decimals, percent
 
 
-def allowed_numbers(metrics, names=()):
-    """metrics: {metric_id: {"value": x, "kind": "probability"|"points"|"count"|"price"}}"""
-    allowed = set()
+def allowed_values(metrics, names=()):
+    """Supplied numbers as they may be written: probabilities/prices also as percentages."""
+    values = []
     for spec in metrics.values():
         value = spec["value"]
         if not isinstance(value, (int, float)):
             continue
-        forms = []
+        values.append(abs(float(value)))
         if spec.get("kind") in ("probability", "price"):
-            pct = value * 100
-            forms += [round(pct), round(pct, 1)]
-            if spec.get("kind") == "price":
-                forms += [round(value, 2)]
-        else:
-            forms += [round(value), round(value, 1), value]
-        for f in forms:
-            allowed.add(f"{abs(float(f)):.1f}")
+            values.append(abs(float(value)) * 100)
     for name in names:
-        for digits in re.findall(r"\d+", str(name)):
-            allowed.add(f"{float(digits):.1f}")
-    return allowed
+        values += [float(d) for d in re.findall(r"\d+", str(name))]
+    return values + list(BENCHMARKS)
+
+
+def number_allowed(raw, values):
+    """True if the written number is a correct rounding of a supplied value at the precision written."""
+    parsed = _parse(raw)
+    if parsed is None:
+        return True
+    written, decimals, _ = parsed
+    tolerance = 0.5 * 10 ** (-decimals) + 1e-9
+    return any(abs(written - v) <= tolerance for v in values)
+
+
+def allowed_numbers(metrics, names=()):
+    """Legacy helper (tests): the 1-decimal forms of supplied values."""
+    return {f"{v:.1f}" for v in allowed_values(metrics, names)} |            {f"{round(v):.1f}" for v in allowed_values(metrics, names)}
 
 
 def _texts(value):
@@ -115,15 +129,14 @@ def validate(role, output, metrics, names=(), probability=None, refs=()):
     _check_shape(output, SCHEMAS[role], "", errors)
     if errors:
         return errors
-    allowed = allowed_numbers(metrics, names)
+    allowed = allowed_values(metrics, names)
     for text in _texts(output):
         lowered = text.lower()
         for word in BANNED:
             if re.search(r"(?<![a-z])" + re.escape(word) + r"(?![a-z])", lowered):
                 errors.append(f"banned wording: {word!r}")
         for raw in _NUMBER.findall(text):
-            n = _norm(raw)
-            if n is not None and n not in allowed:
+            if not number_allowed(raw, allowed):
                 errors.append(f"number {raw!r} was not supplied by the model")
     for list_key in ("key_drivers", "supported_diagnostics"):
         for item in output.get(list_key, []) or []:

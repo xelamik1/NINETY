@@ -33,6 +33,12 @@ class ValidateTest(unittest.TestCase):
             out = dict(GOOD, summary=bad)
             self.assertTrue(any("not supplied" in e for e in check(out)), bad)
 
+    def test_any_correct_rounding_allowed_but_not_wrong_ones(self):
+        for ok in ("0.536", "53.6%", "54%", "53.60%", "225.24", "225", "0.49", "49%", "about 50%"):
+            self.assertEqual(check(dict(GOOD, summary=f"Value {ok}.")), [], ok)
+        for bad in ("0.55", "53.7%", "227", "0.62"):
+            self.assertTrue(check(dict(GOOD, summary=f"Value {bad}.")), bad)
+
     def test_names_with_digits_allowed(self):
         self.assertEqual(check(dict(GOOD, summary="The Philadelphia 76ers visit Detroit at 53.6%.")), [])
 
