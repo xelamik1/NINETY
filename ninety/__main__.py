@@ -479,6 +479,16 @@ def autopilot_command(ctx, args):
     return "\n".join(lines)
 
 
+@command("report", "How the frozen forecasts have done: scores, calibration, error classes, vs market, AI spend.",
+         [(("--days",), {"type": int, "default": 7, "help": "window in days (1-365)"}),
+          (("--league",), {"default": None, "help": "NBA or a soccer competition (default: all)"})])
+def report_command(ctx, args):
+    from .run import report
+    if not 1 <= args.days <= 365:
+        raise ValueError("--days must be 1-365")
+    return report.describe(report.build(ctx.store, days=args.days, league=args.league))
+
+
 def _fmt_metrics(name, m):
     if not m or not m.get("n"):
         return f"  {name:<26} n=0"
