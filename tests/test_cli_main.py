@@ -31,9 +31,9 @@ class MenuTest(unittest.TestCase):
     def test_store_check_logs_ok_run(self):
         code, text = run(["store-check"], self.store)
         self.assertEqual(code, 0)
-        self.assertTrue(text.startswith("OK: local store reachable; 9 leagues"))
+        self.assertTrue(text.startswith("OK: local store reachable; 18 leagues"))
         (row,) = self.store.select("runs")
-        self.assertEqual((row["command"], row["status"], row["counts"]), ("store-check", "ok", {"leagues": 9}))
+        self.assertEqual((row["command"], row["status"], row["counts"]), ("store-check", "ok", {"leagues": 18}))
         self.assertIsNotNone(row["finished_at"])
 
     def test_runs_lists_previous_runs(self):

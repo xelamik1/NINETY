@@ -79,10 +79,11 @@ def load_teams(ctx, args):
 
 
 SOCCER = ["EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL"]
+HISTORY_ONLY = ["SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN"]
 
 
 @command("pull-slate", "Pull a day's games, scores and standings from ESPN into the brain.",
-         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER, "help": "league to pull"}),
+         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER + HISTORY_ONLY, "help": "league to pull"}),
           (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"})])
 def pull_slate(ctx, args):
     from datetime import date
@@ -93,7 +94,7 @@ def pull_slate(ctx, args):
         date.fromisoformat(day)
     except ValueError:
         raise ValueError("--date must be YYYY-MM-DD") from None
-    if args.league in SOCCER:
+    if args.league in SOCCER + HISTORY_ONLY:
         return _pull_soccer_slate(ctx, args.league, day)
     games = slate.pull(ctx.store, ctx.run, day)
     text = slate.describe(ctx.store, day, games)
@@ -144,8 +145,8 @@ def pull_boxscores(ctx, args):
 
 
 @command("backfill", "Load past seasons' games + box scores, a chunk per run (resumes where it stopped).",
-         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER, "help": "league"}),
-          (("--season",), {"required": True, "help": "2024-25 or 2025-26 (MLS: 2025 or 2026)"}),
+         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER + HISTORY_ONLY, "help": "league"}),
+          (("--season",), {"required": True, "help": "2024-25 or 2025-26 (MLS, ELITESERIEN: 2025 or 2026)"}),
           (("--max-requests",), {"type": int, "default": 300, "help": "ESPN requests this run (1-1500)"}),
           (("--delay",), {"type": float, "default": 1.0, "help": "seconds between requests (0.5-10)"})])
 def backfill_command(ctx, args):
@@ -154,7 +155,7 @@ def backfill_command(ctx, args):
         raise ValueError("--max-requests must be 1-1500")
     if not 0.5 <= args.delay <= 10:
         raise ValueError("--delay must be 0.5-10 seconds")
-    if args.league in SOCCER:
+    if args.league in SOCCER + HISTORY_ONLY:
         from .sports.soccer import backfill as soccer_backfill
         result = soccer_backfill.run_season(ctx.store, ctx.run, args.league, args.season,
                                             max_requests=args.max_requests, delay=args.delay)

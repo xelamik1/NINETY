@@ -79,3 +79,17 @@ class RunSeasonTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HistoryOnlyLeaguesTest(unittest.TestCase):
+    def test_data_only_leagues_wired(self):
+        from ninety.features.soccer import COMPETITIONS
+        from ninety.sports.soccer import clubs, slate
+        for comp in clubs.DATA_ONLY:
+            self.assertIn(comp, clubs.ESPN_CODES)
+            self.assertIn(comp, backfill.SEASONS)
+            self.assertIn(comp, COMPETITIONS)                 # used for ratings
+            self.assertNotIn(comp, clubs.KALSHI)              # never priced or forecast
+        self.assertEqual(slate.season_label("ELITESERIEN", 2026), "2026")
+        self.assertEqual(slate.season_label("SERIEA", 2025), "2025-26")
+        self.assertEqual(sorted(backfill.SEASONS["ELITESERIEN"]), ["2025", "2026"])

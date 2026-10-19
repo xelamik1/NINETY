@@ -32,7 +32,8 @@ PROJECT_INSIDE = timedelta(minutes=15)
 SETTLE_AFTER, CATCHUP_AFTER = 6, 7
 LOCK_STALE = timedelta(minutes=30)
 SOCCER = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
-CATCHUP = (("MLS", "2026"), ("LIGUE1", "2025-26"))
+CATCHUP = (("MLS", "2026"), ("LIGUE1", "2025-26"), ("ELITESERIEN", "2026"))
+HISTORY_ONLY = ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN")
 
 
 def _instant(value):
@@ -81,6 +82,9 @@ def default_actions(settings):
 
     def soccer_window(store, run, day, now):
         from ..sports.soccer import kalshi as soccer_kalshi
+        for comp in HISTORY_ONLY:              # keep their results current (ratings only; no prices or forecasts)
+            soccer_slate.pull(store, run, comp, (to_eastern(now).date() - timedelta(days=1)).isoformat(),
+                              now=now, standings=False)
         for comp in SOCCER:
             games = soccer_slate.pull(store, run, comp, day, now=now, standings=False)
             if games:

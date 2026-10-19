@@ -16,6 +16,9 @@ from . import slate
 SEASONS = {comp: {"2024-25": "2025-01-15", "2025-26": "2026-01-15"}
            for comp in ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "UCL")}
 SEASONS["MLS"] = {"2025": "2025-06-01", "2026": "2026-06-01"}
+for _comp in ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL"):
+    SEASONS[_comp] = {"2024-25": "2025-01-15", "2025-26": "2026-01-15"}
+SEASONS["ELITESERIEN"] = {"2025": "2025-06-15", "2026": "2026-06-15"}
 VOID = {"postponed", "cancelled"}
 DAY_RESERVE = 2
 

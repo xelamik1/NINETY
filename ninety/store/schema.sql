@@ -428,5 +428,14 @@ insert into public.leagues (league_id, sport, name, rules) values
   ('BUNDESLIGA', 'soccer', 'Bundesliga', '{"minutes": 90, "ties": true}'),
   ('LIGUE1', 'soccer', 'Ligue 1', '{"minutes": 90, "ties": true}'),
   ('MLS', 'soccer', 'Major League Soccer', '{"minutes": 90, "ties": true, "playoffs": true, "relegation": false}'),
-  ('UCL', 'soccer', 'UEFA Champions League', '{"minutes": 90, "ties": true, "knockout_extra_time": true, "settle_on": "90_minutes_unless_market_rules_say_otherwise"}')
+  ('UCL', 'soccer', 'UEFA Champions League', '{"minutes": 90, "ties": true, "knockout_extra_time": true, "settle_on": "90_minutes_unless_market_rules_say_otherwise"}'),
+  ('SERIEA', 'soccer', 'Serie A', '{"minutes": 90, "ties": true, "data_only": true}'),
+  ('PRIMEIRA', 'soccer', 'Primeira Liga', '{"minutes": 90, "ties": true, "data_only": true}'),
+  ('EREDIVISIE', 'soccer', 'Eredivisie', '{"minutes": 90, "ties": true, "data_only": true}'),
+  ('BELPRO', 'soccer', 'Belgian Pro League', '{"minutes": 90, "ties": true, "data_only": true}'),
+  ('SUPERLIG', 'soccer', 'Turkish Super Lig', '{"minutes": 90, "ties": true, "data_only": true}'),
+  ('AUTBL', 'soccer', 'Austrian Bundesliga', '{"minutes": 90, "ties": true, "data_only": true}'),
+  ('SCOPREM', 'soccer', 'Scottish Premiership', '{"minutes": 90, "ties": true, "data_only": true}'),
+  ('GRESL', 'soccer', 'Greek Super League', '{"minutes": 90, "ties": true, "data_only": true}'),
+  ('ELITESERIEN', 'soccer', 'Eliteserien', '{"minutes": 90, "ties": true, "data_only": true, "calendar_year": true}')
 on conflict (league_id) do nothing;

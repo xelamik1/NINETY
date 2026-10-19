@@ -41,7 +41,7 @@ def standings_url(competition):
 
 
 def season_label(competition, year):
-    return str(year) if competition == "MLS" else f"{year}-{(year + 1) % 100:02d}"
+    return str(year) if competition in clubs.CALENDAR_YEAR else f"{year}-{(year + 1) % 100:02d}"
 
 
 def lifecycle(name):

@@ -7,7 +7,9 @@ history: finished matches of ALL six competitions whose result was known by the 
 from datetime import datetime, timedelta
 from ..models.soccer import regulation
 
-COMPETITIONS = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
+COMPETITIONS = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL",
+                # history-only leagues: rate Champions League clubs from other countries (P10.10)
+                "SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN")
 RESULT_KNOWN_AFTER = timedelta(hours=3)
 FEW_MATCHES = 10      # below this a club's rating is mostly the starting guess
 

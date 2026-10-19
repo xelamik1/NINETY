@@ -14,7 +14,12 @@ York, not New York City FC). Anything not listed resolves to UNMATCHED.
 UNMATCHED = "unmatched"
 COMPETITIONS = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
 ESPN_CODES = {"EPL": "eng.1", "LALIGA": "esp.1", "LIGUE1": "fra.1", "BUNDESLIGA": "ger.1", "MLS": "usa.1",
-              "UCL": "uefa.champions"}
+              "UCL": "uefa.champions",
+              # history only (no prices, no forecasts): give Champions League clubs from other countries a rating
+              "SERIEA": "ita.1", "PRIMEIRA": "por.1", "EREDIVISIE": "ned.1", "BELPRO": "bel.1", "SUPERLIG": "tur.1",
+              "AUTBL": "aut.1", "SCOPREM": "sco.1", "GRESL": "gre.1", "ELITESERIEN": "nor.1"}
+DATA_ONLY = ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN")
+CALENDAR_YEAR = ("MLS", "ELITESERIEN")
 KALSHI_SERIES = {"EPL": "KXEPLGAME", "LALIGA": "KXLALIGAGAME", "LIGUE1": "KXLIGUE1GAME",
                  "BUNDESLIGA": "KXBUNDESLIGAGAME", "MLS": "KXMLSGAME", "UCL": "KXUCLGAME"}
 
