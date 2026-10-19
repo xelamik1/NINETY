@@ -80,8 +80,11 @@ def default_actions(settings):
         return games
 
     def soccer_window(store, run, day, now):
+        from ..sports.soccer import kalshi as soccer_kalshi
         for comp in SOCCER:
-            soccer_slate.pull(store, run, comp, day, now=now, standings=False)
+            games = soccer_slate.pull(store, run, comp, day, now=now, standings=False)
+            if games:
+                soccer_kalshi.pull(store, run, comp, day, games, now=now)
 
     def lineup_poll(store, run, day, now, state):
         lineups.poll(store, run, day, state, now=now, cutoff=PROJECT_INSIDE)

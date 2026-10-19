@@ -1,0 +1,178 @@
+{
+ "KXUCLGAME": [
+  {
+   "ticker": "KXUCLGAME-26OCT21SPOASK-TIE",
+   "event_ticker": "KXUCLGAME-26OCT21SPOASK",
+   "title": "Tie is the result",
+   "strike_type": "structured",
+   "floor_strike": null,
+   "yes_bid_dollars": "0.1200",
+   "yes_ask_dollars": "0.1300",
+   "yes_bid_size_fp": "50.00",
+   "yes_ask_size_fp": "35509.79",
+   "updated_time": "2026-10-07T00:35:00.903079Z",
+   "volume_fp": "737.22",
+   "rules_primary": "If Tie is the result of the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  },
+  {
+   "ticker": "KXUCLGAME-26OCT21SPOASK-SPO",
+   "event_ticker": "KXUCLGAME-26OCT21SPOASK",
+   "title": "Sporting CP wins",
+   "strike_type": "structured",
+   "floor_strike": null,
+   "yes_bid_dollars": "0.7900",
+   "yes_ask_dollars": "0.8000",
+   "yes_bid_size_fp": "9395.24",
+   "yes_ask_size_fp": "76044.45",
+   "updated_time": "2026-10-07T00:35:00.903079Z",
+   "volume_fp": "1332.73",
+   "rules_primary": "If Sporting CP wins the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  },
+  {
+   "ticker": "KXUCLGAME-26OCT21SPOASK-ASK",
+   "event_ticker": "KXUCLGAME-26OCT21SPOASK",
+   "title": "LASK wins",
+   "strike_type": "structured",
+   "floor_strike": null,
+   "yes_bid_dollars": "0.0800",
+   "yes_ask_dollars": "0.0900",
+   "yes_bid_size_fp": "1.00",
+   "yes_ask_size_fp": "113706.67",
+   "updated_time": "2026-10-07T00:35:00.903079Z",
+   "volume_fp": "1212.59",
+   "rules_primary": "If LASK wins the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  }
+ ],
+ "KXUCLTOTAL": [
+  {
+   "ticker": "KXUCLTOTAL-26OCT21SPOASK-6",
+   "event_ticker": "KXUCLTOTAL-26OCT21SPOASK",
+   "title": "Will over 5.5 goals be scored?",
+   "strike_type": "greater",
+   "floor_strike": 5.5,
+   "yes_bid_dollars": "0.1600",
+   "yes_ask_dollars": "0.1900",
+   "yes_bid_size_fp": "5988.01",
+   "yes_ask_size_fp": "3573.25",
+   "updated_time": "2026-10-14T19:06:00.569187Z",
+   "volume_fp": "0.00",
+   "rules_primary": "If over 5.5 goals are scored in the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  },
+  {
+   "ticker": "KXUCLTOTAL-26OCT21SPOASK-5",
+   "event_ticker": "KXUCLTOTAL-26OCT21SPOASK",
+   "title": "Will over 4.5 goals be scored?",
+   "strike_type": "greater",
+   "floor_strike": 4.5,
+   "yes_bid_dollars": "0.3100",
+   "yes_ask_dollars": "0.3400",
+   "yes_bid_size_fp": "4956.15",
+   "yes_ask_size_fp": "16068.18",
+   "updated_time": "2026-10-14T19:06:00.569187Z",
+   "volume_fp": "0.00",
+   "rules_primary": "If over 4.5 goals are scored in the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  },
+  {
+   "ticker": "KXUCLTOTAL-26OCT21SPOASK-4",
+   "event_ticker": "KXUCLTOTAL-26OCT21SPOASK",
+   "title": "Will over 3.5 goals be scored?",
+   "strike_type": "greater",
+   "floor_strike": 3.5,
+   "yes_bid_dollars": "0.5100",
+   "yes_ask_dollars": "0.5300",
+   "yes_bid_size_fp": "9003.71",
+   "yes_ask_size_fp": "399.23",
+   "updated_time": "2026-10-14T19:06:00.569187Z",
+   "volume_fp": "9.97",
+   "rules_primary": "If over 3.5 goals are scored in the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  },
+  {
+   "ticker": "KXUCLTOTAL-26OCT21SPOASK-3",
+   "event_ticker": "KXUCLTOTAL-26OCT21SPOASK",
+   "title": "Will over 2.5 goals be scored?",
+   "strike_type": "greater",
+   "floor_strike": 2.5,
+   "yes_bid_dollars": "0.7300",
+   "yes_ask_dollars": "0.7500",
+   "yes_bid_size_fp": "3250.00",
+   "yes_ask_size_fp": "2543.59",
+   "updated_time": "2026-10-14T19:06:00.569187Z",
+   "volume_fp": "0.00",
+   "rules_primary": "If over 2.5 goals are scored in the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  }
+ ],
+ "KXUCLBTTS": [
+  {
+   "ticker": "KXUCLBTTS-26OCT21SPOASK-BTTS",
+   "event_ticker": "KXUCLBTTS-26OCT21SPOASK",
+   "title": "Both Teams To Score",
+   "strike_type": null,
+   "floor_strike": null,
+   "yes_bid_dollars": "0.5200",
+   "yes_ask_dollars": "0.5500",
+   "yes_bid_size_fp": "11888.86",
+   "yes_ask_size_fp": "905.72",
+   "updated_time": "2026-10-14T19:06:00.494959Z",
+   "volume_fp": "0.00",
+   "rules_primary": "If Sporting CP and LASK both score a goal in the Sporting CP vs LASK Champions League match originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  }
+ ],
+ "KXUCLSPREAD": [
+  {
+   "ticker": "KXUCLSPREAD-26OCT21SPOASK-SPO3",
+   "event_ticker": "KXUCLSPREAD-26OCT21SPOASK",
+   "title": "Sporting CP wins by more than 2.5 goals?",
+   "strike_type": "greater",
+   "floor_strike": 2.5,
+   "yes_bid_dollars": "0.3900",
+   "yes_ask_dollars": "0.4100",
+   "yes_bid_size_fp": "3803.34",
+   "yes_ask_size_fp": "5598.99",
+   "updated_time": "2026-10-14T19:06:00.494959Z",
+   "volume_fp": "711.53",
+   "rules_primary": "If Sporting CP wins by more than 2.5 goals in the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  },
+  {
+   "ticker": "KXUCLSPREAD-26OCT21SPOASK-SPO2",
+   "event_ticker": "KXUCLSPREAD-26OCT21SPOASK",
+   "title": "Sporting CP wins by more than 1.5 goals?",
+   "strike_type": "greater",
+   "floor_strike": 1.5,
+   "yes_bid_dollars": "0.5900",
+   "yes_ask_dollars": "0.6100",
+   "yes_bid_size_fp": "4930.92",
+   "yes_ask_size_fp": "683.68",
+   "updated_time": "2026-10-14T19:06:00.494959Z",
+   "volume_fp": "5.02",
+   "rules_primary": "If Sporting CP wins by more than 1.5 goals in the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  },
+  {
+   "ticker": "KXUCLSPREAD-26OCT21SPOASK-ASK3",
+   "event_ticker": "KXUCLSPREAD-26OCT21SPOASK",
+   "title": "LASK wins by more than 2.5 goals?",
+   "strike_type": "greater",
+   "floor_strike": 2.5,
+   "yes_bid_dollars": "0.0000",
+   "yes_ask_dollars": "0.0200",
+   "yes_bid_size_fp": "0.00",
+   "yes_ask_size_fp": "276.00",
+   "updated_time": "2026-10-14T19:06:00.494959Z",
+   "volume_fp": "300.00",
+   "rules_primary": "If LASK wins by more than 2.5 goals in the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  },
+  {
+   "ticker": "KXUCLSPREAD-26OCT21SPOASK-ASK2",
+   "event_ticker": "KXUCLSPREAD-26OCT21SPOASK",
+   "title": "LASK wins by more than 1.5 goals?",
+   "strike_type": "greater",
+   "floor_strike": 1.5,
+   "yes_bid_dollars": "0.0100",
+   "yes_ask_dollars": "0.0400",
+   "yes_bid_size_fp": "10972.63",
+   "yes_ask_size_fp": "4133.00",
+   "updated_time": "2026-10-14T19:06:00.494959Z",
+   "volume_fp": "0.00",
+   "rules_primary": "If LASK wins by more than 1.5 goals in the Sporting CP vs LASK professional Champions League soccer game originally scheduled for Oct 21, 2026 after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes."
+  }
+ ]
+}

@@ -200,8 +200,8 @@ def pull_availability(ctx, args):
     return text
 
 
-@command("snapshot-prices", "Snapshot NBA prices for a date from Kalshi and Polymarket US (read-only).",
-         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+@command("snapshot-prices", "Snapshot prices for a date (NBA: Kalshi + Polymarket US; soccer: Kalshi). Read-only.",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER, "help": "league"}),
           (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"}),
           (("--venue",), {"default": "all", "choices": ["all", "kalshi", "polymarket_us"], "help": "which venue"})])
 def snapshot_prices(ctx, args):
@@ -213,6 +213,26 @@ def snapshot_prices(ctx, args):
         date.fromisoformat(day)
     except ValueError:
         raise ValueError("--date must be YYYY-MM-DD") from None
+    if args.league in SOCCER:
+        from .sports.soccer import kalshi as soccer_kalshi, slate as soccer_slate
+        games = soccer_slate.pull(ctx.store, ctx.run, args.league, day, standings=False)
+        rows = soccer_kalshi.pull(ctx.store, ctx.run, args.league, day, games)
+        c = ctx.run.counts
+        names = {t["team_id"]: t["name"] for t in ctx.store.get_many(
+            "teams", sorted({g[k] for g in games for k in ("home_id", "away_id")})).values()} if games else {}
+        out = [f"{args.league} prices {day}: Kalshi {len(rows)} markets (matched {c.get('prices_matched', 0)}, "
+               f"unmatched {c.get('prices_unmatched', 0)}, ambiguous {c.get('prices_ambiguous', 0)}). "
+               "1X2 = home / draw / away win price (bid/ask), settled on 90 minutes."]
+        fmt = lambda v: "--" if v is None else f"{v:.2f}"
+        for g in sorted(games, key=lambda g: g["scheduled_at"]):
+            q = {r["selection"]: r for r in rows if r["game_id"] == g["game_id"] and r["market_type"] == "1x2"}
+            cell = lambda sel: f"{fmt(q[sel]['yes_bid'])}/{fmt(q[sel]['yes_ask'])}" if sel in q else "-"
+            out.append(f"  {names.get(g['home_id'], g['home_id'])} v {names.get(g['away_id'], g['away_id'])}: "
+                       f"home {cell(g['home_id'])}  draw {cell('draw')}  away {cell(g['away_id'])}")
+        if ctx.run.errors:
+            out.append("Problems:")
+            out.extend("  - " + e for e in ctx.run.errors[:20])
+        return "\n".join(out)
     games = slate.pull(ctx.store, ctx.run, day, standings=False)
     rows = []
     if args.venue in ("all", "kalshi"):
