@@ -137,3 +137,14 @@ class LoopTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LeagueStrengthTest(unittest.TestCase):
+    def test_strength_only_in_cross_league_games(self):
+        # same two clubs, same scores: a domestic meeting ignores league strength, a cup meeting uses it
+        dom = [match(i, STRONG, WEAK, 1, 1, day=i) for i in range(3)]
+        cup = dict(match(9, STRONG, "soc:team:510", 1, 1, day=10, comp="UCL"))       # Viking (Norway)
+        nor = [match(20 + i, "soc:team:510", "soc:team:9999", 2, 0, day=i, comp="ELITESERIEN") for i in range(3)]
+        rows = replay(dom + nor + [cup])
+        cup_row = next(r for r in rows if r["game_id"] == cup["game_id"])
+        self.assertGreater(cup_row["home_exp"], cup_row["away_exp"])                 # EPL side favoured despite Viking's wins

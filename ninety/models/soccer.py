@@ -21,12 +21,20 @@ import math
 from .outputs import ScoreDistribution
 
 START_BASE = math.log(1.35)        # ~1.35 goals per team per match before any data
+# League strength (log goals): only matters when clubs from DIFFERENT leagues meet (Champions League).
+# Starting guesses; every cross-league match then moves them (learned, like everything else).
+LEAGUE_STRENGTH_PRIOR = {"EPL": 0.30, "LALIGA": 0.25, "SERIEA": 0.25, "BUNDESLIGA": 0.20, "LIGUE1": 0.15,
+                         "PRIMEIRA": 0.05, "EREDIVISIE": 0.0, "BELPRO": -0.05, "SUPERLIG": -0.05, "AUTBL": -0.15,
+                         "SCOPREM": -0.15, "GRESL": -0.15, "ELITESERIEN": -0.30, "MLS": -0.20}
+UNKNOWN_LEAGUE = -0.20             # a club we've only seen in the Champions League (league not covered)
+CUP_COMPETITIONS = ("UCL",)
 
 
 @dataclass(frozen=True)
 class SoccerParams:
     lr: float = 0.04
     base_lr: float = 0.01
+    league_lr: float = 0.02
     home_edge: float = 0.20        # log scale: ~22% more goals at home
     carry_over: float = 0.7
 
@@ -57,9 +65,12 @@ def replay(games, params=SoccerParams()):
     """-> per-match expectations (home_exp, away_exp), recorded before each match updates anything."""
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
     att, dfn, season_of, base = {}, {}, {}, {}
+    league_of, strength = {}, dict(LEAGUE_STRENGTH_PRIOR)
     out = []
     for g in ordered:
         h, a, comp = g["home_id"], g["away_id"], g["league_id"]
+        if comp not in CUP_COMPETITIONS:
+            league_of[h] = league_of[a] = comp           # a club's league = its latest domestic competition
         for t in (h, a):
             if t in season_of and season_of[t] != g["season"]:
                 att[t] = att.get(t, 0.0) * params.carry_over
@@ -67,8 +78,12 @@ def replay(games, params=SoccerParams()):
             season_of[t] = g["season"]
         b = base.get(comp, START_BASE)
         edge = 0.0 if g.get("neutral_site") else params.home_edge
-        lam_h = math.exp(b + edge + att.get(h, 0.0) - dfn.get(a, 0.0))
-        lam_a = math.exp(b + att.get(a, 0.0) - dfn.get(h, 0.0))
+        lh, la = league_of.get(h), league_of.get(a)
+        cross = lh != la or lh is None
+        s_h = strength.get(lh, UNKNOWN_LEAGUE) if cross else 0.0
+        s_a = strength.get(la, UNKNOWN_LEAGUE) if cross else 0.0
+        lam_h = math.exp(b + edge + att.get(h, 0.0) - dfn.get(a, 0.0) + s_h - s_a)
+        lam_a = math.exp(b + att.get(a, 0.0) - dfn.get(h, 0.0) + s_a - s_h)
         score = regulation(g)
         out.append({"game_id": g["game_id"], "home_exp": lam_h, "away_exp": lam_a, "score": score})
         if score is None or g.get("status") != "final":
@@ -79,6 +94,10 @@ def replay(games, params=SoccerParams()):
         att[a] = att.get(a, 0.0) + params.lr * (ga - lam_a)
         dfn[h] = dfn.get(h, 0.0) - params.lr * (ga - lam_a)
         base[comp] = b + params.base_lr * ((gh + ga) / 2 - (lam_h + lam_a) / 2)
+        if cross and lh and la:                          # learn league strength only from cross-league games
+            surprise = (gh - lam_h) - (ga - lam_a)
+            strength[lh] = strength.get(lh, UNKNOWN_LEAGUE) + params.league_lr * surprise
+            strength[la] = strength.get(la, UNKNOWN_LEAGUE) - params.league_lr * surprise
     return out
 
 
