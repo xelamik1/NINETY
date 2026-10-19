@@ -158,6 +158,13 @@ def poll(store, run, day, state, fetch=None, now=None, cutoff=DEFAULT_CUTOFF):
             for team_id in (game["home_id"], game["away_id"]):
                 team = entry["teams"].setdefault(team_id, {})
                 if "confirmed_at" not in team and "projected_at" not in team:
+                    # confirmed starters already in the brain (an earlier run) always win over a projection
+                    if latest_starters(store, gid, team_id)[0]:
+                        team["confirmed_at"] = team.get("confirmed_at") or now
+                        continue
+                    if latest_starters(store, gid, team_id, PROJECTED)[0]:
+                        team["projected_at"] = now
+                        continue
                     project(store, run, game, team_id, observed_at)
                     team["projected_at"] = now
     return report

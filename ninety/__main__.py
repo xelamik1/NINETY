@@ -422,6 +422,20 @@ def ai_check(ctx, args):
             f"Month spend now ${month_spend(ctx.store):.4f} of ${ctx.settings.ai_monthly_cap_usd:.2f}.")
 
 
+@command("autopilot", "Do whatever is due right now (run by Task Scheduler every 15 minutes).",
+         [(("--dry-run",), {"action": "store_true", "help": "only list what is due; change nothing"})])
+def autopilot_command(ctx, args):
+    from datetime import datetime, timezone
+    from .run import autopilot
+    report = autopilot.tick(ctx.store, ctx.run, ctx.settings, dry_run=args.dry_run)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = [f"[{stamp}] autopilot{' (dry run)' if args.dry_run else ''}: "
+             + ", ".join(f"{job} {outcome}" for job, outcome in report)]
+    if ctx.run.errors:
+        lines.extend("  - " + e for e in ctx.run.errors[:20])
+    return "\n".join(lines)
+
+
 def _fmt_metrics(name, m):
     if not m or not m.get("n"):
         return f"  {name:<26} n=0"

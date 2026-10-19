@@ -1,0 +1,209 @@
+"""Autopilot: run by Windows Task Scheduler every 15 minutes; each tick does only what is due.
+
+Schedule (US Eastern):
+- Daily windows 09:00, 12:00, 15:00, 18:00 — once each per day:
+  NBA slate + standings, injury snapshot, Kalshi/Polymarket prices, run-slate (frozen forecasts);
+  soccer slates for all six competitions.
+- Every NBA game, from 90 minutes before tip until tip: lineup poll each tick (starters are
+  stored the moment ESPN publishes them; at the tick inside 15 minutes a labelled projection
+  is stored for any team still unconfirmed).
+- Every NBA game: re-forecast once inside 75 minutes before tip and once inside 20 minutes,
+  so the latest injuries and starters are frozen before tip-off.
+- After 06:00: settle yesterday's NBA games, once per day.
+- After 07:00: small history catch-up (current MLS season, any unfinished days), once per day.
+
+Safety:
+- Everything it calls is idempotent (unchanged data writes nothing, forecasts never overwritten),
+  so a repeated or late tick is harmless.
+- A lock file stops two ticks overlapping; a lock older than 30 minutes is treated as stale.
+- Each task runs on its own: one failure is logged and the others still run.
+- State (which once-a-day jobs are done) lives in runtime/autopilot/<backend>-state.json.
+"""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+from ..eastern import to_eastern
+
+WINDOWS = (9, 12, 15, 18)
+LINEUP_FROM = timedelta(minutes=90)
+REFORECAST = (("t60", timedelta(minutes=75)), ("t15", timedelta(minutes=20)))
+PROJECT_INSIDE = timedelta(minutes=15)
+SETTLE_AFTER, CATCHUP_AFTER = 6, 7
+LOCK_STALE = timedelta(minutes=30)
+SOCCER = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
+CATCHUP = (("MLS", "2026"), ("LIGUE1", "2025-26"))
+
+
+def _instant(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+class Lock:
+    def __init__(self, path, now):
+        self.path, self.now, self.held = Path(path), now, False
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.exists():
+            try:
+                started = datetime.fromisoformat(self.path.read_text(encoding="utf-8").strip())
+            except ValueError:
+                started = self.now - LOCK_STALE - timedelta(seconds=1)
+            if self.now - started < LOCK_STALE:
+                return self
+        self.path.write_text(self.now.isoformat(), encoding="utf-8")
+        self.held = True
+        return self
+
+    def __exit__(self, *exc):
+        if self.held:
+            try:
+                self.path.unlink()
+            except FileNotFoundError:
+                pass
+
+
+def default_actions(settings):
+    """The real jobs. Tests replace these with stand-ins."""
+    from ..sports.nba import availability, kalshi, lineups, polymarket, slate
+    from ..sports.soccer import backfill as soccer_backfill, slate as soccer_slate
+    from . import forecast, settle
+
+    def nba_window(store, run, day, now):
+        games = slate.pull(store, run, day, now=now)
+        availability.pull_injuries(store, run, now=now)
+        kalshi.pull(store, run, day, games, now=now)
+        polymarket.pull(store, run, games, now=now)
+        forecast.run_slate(store, run, day, now=now, settings=settings)
+        return games
+
+    def soccer_window(store, run, day, now):
+        for comp in SOCCER:
+            soccer_slate.pull(store, run, comp, day, now=now, standings=False)
+
+    def lineup_poll(store, run, day, now, state):
+        lineups.poll(store, run, day, state, now=now, cutoff=PROJECT_INSIDE)
+
+    def reforecast(store, run, day, now):
+        availability.pull_injuries(store, run, now=now)
+        forecast.run_slate(store, run, day, now=now, settings=settings)
+
+    def settle_day(store, run, day, now):
+        settle.settle(store, run, day, now=now)
+
+    def catchup(store, run, day, now):
+        for comp, season in CATCHUP:
+            soccer_backfill.run_season(store, run, comp, season, max_requests=40, delay=1.0)
+
+    def todays_games(store, run, day, now):
+        return slate.pull(store, run, day, now=now, standings=False)
+
+    return {"nba_window": nba_window, "soccer_window": soccer_window, "lineup_poll": lineup_poll,
+            "reforecast": reforecast, "settle": settle_day, "catchup": catchup, "todays_games": todays_games}
+
+
+def plan(now, games, done):
+    """Pure: what is due at `now`. -> list of (job, key, extra)."""
+    et = to_eastern(now)
+    day = et.date().isoformat()
+    due = []
+    current = [h for h in WINDOWS if et.hour >= h]
+    if current:
+        key = f"{day}:window:{current[-1]:02d}"
+        if key not in done:
+            due.append(("nba_window", key, {}))
+            due.append(("soccer_window", key + ":soccer", {}))
+    for g in games:
+        if g.get("status") != "scheduled":
+            continue
+        tip = _instant(g["scheduled_at"])
+        if tip - LINEUP_FROM <= now < tip:
+            due.append(("lineup_poll", None, {"game_id": g["game_id"]}))
+        for label, before in REFORECAST:
+            key = f"{g['game_id']}:{label}"
+            if tip - before <= now < tip and key not in done:
+                due.append(("reforecast", key, {"game_id": g["game_id"]}))
+    if et.hour >= SETTLE_AFTER and f"{day}:settle" not in done:
+        due.append(("settle", f"{day}:settle", {"day": (et.date() - timedelta(days=1)).isoformat()}))
+    if et.hour >= CATCHUP_AFTER and f"{day}:catchup" not in done:
+        due.append(("catchup", f"{day}:catchup", {}))
+    return due
+
+
+def load_state(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {"done": {}, "lineups": {}}
+
+
+def save_state(path, state):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+    state["done"] = {k: v for k, v in state["done"].items() if v >= cutoff}      # keep two weeks
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=1, sort_keys=True, default=str), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def tick(store, run, settings, now=None, root="runtime", actions=None, dry_run=False):
+    """One autopilot run. Returns a list of (job, outcome) for the report."""
+    now = now or datetime.now(timezone.utc)
+    actions = actions or default_actions(settings)
+    folder = Path(root) / "autopilot"
+    state_path = folder / f"{store.backend}-state.json"
+    report = []
+    with Lock(folder / f"{store.backend}.lock", now) as lock:
+        if not lock.held:
+            return [("tick", "skipped: another autopilot run is still going")]
+        state = load_state(state_path)
+        day = to_eastern(now).date().isoformat()
+        try:
+            games = actions["todays_games"](store, run, day, now) or []
+        except Exception as exc:                       # noqa: BLE001 — one failure must not stop the tick
+            run.error(f"autopilot: today's games failed ({type(exc).__name__}: {str(exc)[:120]})")
+            games = []
+        due = plan(now, games, state["done"])
+        polled = False
+        for job, key, extra in due:
+            if dry_run:
+                report.append((job, "due"))
+                continue
+            if job == "lineup_poll":
+                if polled:
+                    continue                           # one poll covers every game of the day
+                polled = True
+            try:
+                if job == "lineup_poll":
+                    saved = state.setdefault("lineups", {}).setdefault(day, {})
+                    lineup_state = {}
+                    if saved.get("last_injuries"):
+                        lineup_state["last_injuries"] = datetime.fromisoformat(saved["last_injuries"])
+                    actions[job](store, run, day, now, lineup_state)
+                    state["lineups"][day] = _jsonable(lineup_state)
+                elif job == "settle":
+                    actions[job](store, run, extra["day"], now)
+                else:
+                    actions[job](store, run, day, now)
+                if key:
+                    state["done"][key] = now.isoformat()
+                run.count(f"autopilot_{job}", 1)
+                report.append((job, "ok"))
+            except Exception as exc:                   # noqa: BLE001
+                run.error(f"autopilot {job} failed ({type(exc).__name__}: {str(exc)[:160]})")
+                report.append((job, "failed"))
+        if not dry_run:
+            state["lineups"] = {d: v for d, v in state.get("lineups", {}).items() if d >= day}
+            save_state(state_path, state)
+    return report or [("tick", "nothing due")]
+
+
+def _jsonable(lineup_state):
+    """lineups.poll keeps datetimes and game dicts in its state; keep only what's needed between ticks."""
+    out = {}
+    if lineup_state.get("last_injuries"):
+        value = lineup_state["last_injuries"]
+        out["last_injuries"] = value.isoformat() if hasattr(value, "isoformat") else value
+    return out
