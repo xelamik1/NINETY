@@ -15,4 +15,4 @@ if ((Test-Path $log) -and ((Get-Item $log).Length -gt 5MB)) {
 
 $python = $env:NINETY_PYTHON
 if (-not $python) { $python = "python" }
-& $python -X utf8 -m ninety autopilot *>> $log
+& $python -X utf8 -m ninety autopilot 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
