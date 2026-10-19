@@ -23,7 +23,8 @@ MAX_BODY = 2_000_000
 MAX_HEADER = 256
 MAX_OUTPUT = MAX_BODY + MAX_HEADER + 1
 MAX_REQUEST = 4096
-PUBLIC_HOSTS = {"statsapi.mlb.com", "site.api.espn.com", "external-api.kalshi.com", "gateway.polymarket.us"}
+PUBLIC_HOSTS = {"statsapi.mlb.com", "site.api.espn.com", "external-api.kalshi.com", "gateway.polymarket.us",
+                "ak-static.cms.nba.com"}   # official NBA injury report PDFs
 
 
 def _valid_request(url, timeout):

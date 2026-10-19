@@ -66,13 +66,14 @@ class Lock:
 
 def default_actions(settings):
     """The real jobs. Tests replace these with stand-ins."""
-    from ..sports.nba import availability, kalshi, lineups, polymarket, slate
+    from ..sports.nba import availability, injury_report, kalshi, lineups, polymarket, slate
     from ..sports.soccer import backfill as soccer_backfill, slate as soccer_slate
     from . import forecast, settle
 
     def nba_window(store, run, day, now):
         games = slate.pull(store, run, day, now=now)
         availability.pull_injuries(store, run, now=now)
+        injury_report.pull(store, run, now=now)
         kalshi.pull(store, run, day, games, now=now)
         polymarket.pull(store, run, games, now=now)
         forecast.run_slate(store, run, day, now=now, settings=settings)
@@ -87,6 +88,7 @@ def default_actions(settings):
 
     def reforecast(store, run, day, now):
         availability.pull_injuries(store, run, now=now)
+        injury_report.pull(store, run, now=now)
         forecast.run_slate(store, run, day, now=now, settings=settings)
 
     def settle_day(store, run, day, now):

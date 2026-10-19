@@ -40,16 +40,29 @@ def history_as_of(store, cutoff, league_id="NBA", observations=None):
     return out
 
 
-def _team_availability(store, game, team_id, cutoff):
-    markers = [m for m in store.select("availability", {"team_id": team_id, "status": "team_snapshot"},
+def _latest_snapshot(store, team_id, cutoff, source):
+    markers = [m for m in store.select("availability", {"team_id": team_id, "status": "team_snapshot", "source": source},
                                        order_by="observed_at", descending=True, limit=30)
                if _instant(m["observed_at"]) <= cutoff]
-    injuries, snapshot_at = [], None
-    if markers:
-        snapshot_at = markers[0]["observed_at"]
-        injuries = [{"player_id": r["player_id"], "status": r["status"], "detail": r["detail"]}
-                    for r in store.select("availability", {"team_id": team_id, "observed_at": snapshot_at}, limit=200)
-                    if r["player_id"]]
+    if not markers:
+        return None, []
+    at = markers[0]["observed_at"]
+    rows = [r for r in store.select("availability", {"team_id": team_id, "observed_at": at, "source": source}, limit=300)
+            if r["player_id"]]
+    return at, rows
+
+
+def _team_availability(store, game, team_id, cutoff):
+    """Newest ESPN snapshot and newest official NBA report before the cutoff; for a player listed in
+    both, the OFFICIAL status wins. Unlisted players stay unknown (never 'healthy')."""
+    espn_at, espn_rows = _latest_snapshot(store, team_id, cutoff, "espn_unofficial")
+    official_at, official_rows = _latest_snapshot(store, team_id, cutoff, "nba_official_report")
+    merged = {r["player_id"]: {"player_id": r["player_id"], "status": r["status"], "detail": r["detail"],
+                               "source": "espn_unofficial"} for r in espn_rows}
+    for r in official_rows:
+        merged[r["player_id"]] = {"player_id": r["player_id"], "status": r["status"], "detail": r["detail"],
+                                  "source": "nba_official_report"}
+    snapshot_at = max([t for t in (espn_at, official_at) if t], default=None)
     starters, kind, starters_at = [], None, None
     for status, label in (("starting", "confirmed"), ("projected_starting", "projected")):
         rows = [r for r in store.select("availability", {"game_id": game["game_id"], "team_id": team_id,
@@ -61,7 +74,8 @@ def _team_availability(store, game, team_id, cutoff):
             starters = sorted(r["player_id"] for r in rows if r["observed_at"] == starters_at)
             kind = label
             break
-    return {"injury_snapshot_at": snapshot_at, "injuries": injuries,
+    return {"injury_snapshot_at": snapshot_at, "official_report_at": official_at,
+            "injuries": sorted(merged.values(), key=lambda i: i["player_id"]),
             "starters": starters, "starters_kind": kind, "starters_at": starters_at}
 
 

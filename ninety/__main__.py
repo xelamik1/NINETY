@@ -182,6 +182,8 @@ def pull_availability(ctx, args):
     except ValueError:
         raise ValueError("--date must be YYYY-MM-DD") from None
     listed = availability.pull_injuries(ctx.store, ctx.run)
+    from .sports.nba import injury_report
+    official = injury_report.pull(ctx.store, ctx.run)
     games = slate.pull(ctx.store, ctx.run, day, standings=False)
     availability.pull_lineups(ctx.store, ctx.run, games)
     c = ctx.run.counts
@@ -190,7 +192,9 @@ def pull_availability(ctx, args):
         by_status[row["status"]] = by_status.get(row["status"], 0) + 1
     text = (f"NBA availability snapshot: {len(listed)} players listed across {c.get('teams_checked', 0)} teams "
             f"({', '.join(f'{k} {v}' for k, v in sorted(by_status.items())) or 'none'}). Source: ESPN (unofficial).\n"
-            f"Starters {day}: published for {c.get('lineups', 0)} games, not yet for {c.get('lineups_not_published', 0)}.")
+            f"Starters {day}: published for {c.get('lineups', 0)} games, not yet for {c.get('lineups_not_published', 0)}.\n"
+            + (f"Official NBA report: {c.get('official_rows', 0)} players stored." if official else
+               "Official NBA report: none newer to store (not published yet, or already stored)."))
     if ctx.run.errors:
         text += "\nProblems:\n" + "\n".join("  - " + e for e in ctx.run.errors[:20])
     return text
