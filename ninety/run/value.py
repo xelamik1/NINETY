@@ -61,6 +61,10 @@ def quote_for(forecast, prices, game):
                 side = yes
             elif p["venue"] == "polymarket_us" and selection in (game["home_id"], game["away_id"]):
                 side = no                      # one market per game: the other team is the NO side
+        elif market == "1x2":
+            side = yes if p["selection"] == selection else None       # home / away / draw each have their own market
+        elif market == "btts":
+            side = yes if selection == "btts_yes" else no if selection == "btts_no" else None
         elif market == "total" and p["line"] == line:
             side = yes if selection == "over" else no if selection == "under" else None
         elif market == "spread" and p["selection"] == selection and p["line"] is not None \

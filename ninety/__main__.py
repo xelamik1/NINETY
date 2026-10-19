@@ -489,6 +489,25 @@ def report_command(ctx, args):
     return report.describe(report.build(ctx.store, days=args.days, league=args.league))
 
 
+@command("serve", "Open the local NINETY app at http://127.0.0.1:8090 (this PC only). Ctrl+C to stop.",
+         [(("--port",), {"type": int, "default": 8090, "help": "port (1024-65535)"})])
+def serve_command(ctx, args):
+    from .run import report
+    from .web import server
+    if not 1024 <= args.port <= 65535:
+        raise ValueError("--port must be 1024-65535")
+    factory = (lambda: ctx.store) if ctx.store.backend == "supabase" else (lambda: open_store(ctx.settings))
+    httpd = server.serve(factory, args.port, report_fn=lambda days: report.build(factory(), days=days))
+    print(f"NINETY app: http://127.0.0.1:{args.port}  (Ctrl+C to stop)", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return "Stopped."
+
+
 def _fmt_metrics(name, m):
     if not m or not m.get("n"):
         return f"  {name:<26} n=0"
