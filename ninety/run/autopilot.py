@@ -96,7 +96,7 @@ def default_actions(settings):
         forecast.run_slate(store, run, day, now=now, settings=settings)
 
     def settle_day(store, run, day, now):
-        settle.settle(store, run, day, now=now)
+        settle.settle(store, run, day, now=now, settings=settings)
         for comp in SOCCER:
             settle.settle_soccer(store, run, comp, day, now=now)
 

@@ -428,7 +428,7 @@ def settle_command(ctx, args):
     if args.league in SOCCER:
         games, reviews = settle.settle_soccer(ctx.store, ctx.run, args.league, day)
     else:
-        games, reviews = settle.settle(ctx.store, ctx.run, day)
+        games, reviews = settle.settle(ctx.store, ctx.run, day, settings=ctx.settings)
     c = ctx.run.counts
     lines = [f"{args.league} {day}: {c.get('results_new', 0)} new results, {c.get('reviews_new', 0)} new reviews "
              f"({c.get('reviews_unchanged', 0)} already graded); {c.get('games_unresolved', 0)} games not final yet."]

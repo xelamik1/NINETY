@@ -247,27 +247,27 @@ def settle_soccer(store, run, competition, day, now=None, fetch=None):
 
 
 def settle_game(store, game, now):
-    """-> (result row or None, review rows). Nothing for unfinished games."""
+    """-> (result row or None, review rows, forecasts by id). Nothing for unfinished games."""
     result = result_row(game, now.isoformat())
     if result is None:
-        return None, []
+        return None, [], {}
     forecasts = store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at")
     earlier = store.select("results", {"game_id": game["game_id"]}, limit=50)
     corrected = any(r["revision"] != result["revision"] for r in earlier)
     at_tip = starters_at_tip(store, game)
     lines = player_lines(store, game["game_id"]) if any(f["market_type"].startswith("player_") for f in forecasts) else {}
     rows = [review_row(f, result, game, at_tip, corrected, lines) for f in forecasts]
-    return result, [r for r in rows if r is not None]
+    return result, [r for r in rows if r is not None], {f["forecast_id"]: f for f in forecasts}
 
 
-def settle(store, run, day, now=None, fetch=None):
+def settle(store, run, day, now=None, fetch=None, settings=None, review_client=None, ai_reviews=True):
     now = now or datetime.now(timezone.utc)
     kw = {"fetch": fetch} if fetch else {}
     games = slate.pull(store, run, day, now=now, standings=False, **kw)
     boxscore.pull(store, run, games, now=now, **kw)
     reviews = []
     for game in games:
-        result, rows = settle_game(store, game, now)
+        result, rows, by_id = settle_game(store, game, now)
         if result is None:
             if store.select("forecasts", {"game_id": game["game_id"]}, limit=1):
                 run.count("games_unresolved", 1)
@@ -277,6 +277,12 @@ def settle(store, run, day, now=None, fetch=None):
             run.count("results_new", 1)
         known = store.get_many("reviews", [r["review_id"] for r in rows])
         fresh = [r for r in rows if r["review_id"] not in known]
+        if ai_reviews and result["status"] == "final":
+            from . import review as ai_review
+            for r in fresh:
+                f = by_id.get(r["forecast_id"])
+                if f and r["outcome"] in ("win", "loss") and ai_review.wants_review(f):
+                    r.update(ai_review.review_fields(store, run, settings, f, result, r, game, client=review_client))
         for i in range(0, len(fresh), 400):
             store.insert("reviews", fresh[i:i + 400])
         run.count("reviews_new", len(fresh))
