@@ -77,6 +77,8 @@ def assess(forecast, quotes, min_edge):
     reasons = []
     if any("starters" in m for m in forecast.get("missing") or []):
         reasons.append("starters_unconfirmed")
+    if any("few matches known" in m for m in forecast.get("missing") or []):
+        reasons.append("low_data")            # a club the model barely knows: never a value pick
     usable = [q for q in quotes if q["ask"] is not None]
     if not quotes:
         return {"decision": "pass", "reasons": ["no_price"] + reasons}
@@ -94,7 +96,7 @@ def assess(forecast, quotes, min_edge):
         reasons.append("edge_below_threshold")
     if not best["fee_known"]:
         reasons.append("fee_unknown")
-    blocking = {"wide_spread", "edge_below_threshold"}
+    blocking = {"wide_spread", "edge_below_threshold", "low_data"}
     decision = "value_candidate" if not (blocking & set(reasons)) else "pass"
     return {"decision": decision, "reasons": reasons, "best": best}
 

@@ -63,6 +63,15 @@ def grade(forecast, result, game, player_stat=None):
     hs, as_ = result["home_score"], result["away_score"]
     p, push_p = forecast["probability"], forecast.get("push_probability") or 0.0
     market, sel, line = forecast["market_type"], forecast["selection"], forecast["line"]
+    if market == "1x2":
+        if sel == "draw":
+            return ("win", p) if hs == as_ else ("loss", 1 - p)
+        won = (hs > as_) if sel == game["home_id"] else (as_ > hs)
+        return ("win", p) if won else ("loss", 1 - p)
+    if market == "btts":
+        both = hs > 0 and as_ > 0
+        hit = both if sel == "btts_yes" else not both
+        return ("win", p) if hit else ("loss", 1 - p)
     if market == "moneyline":
         won = (hs > as_) if sel == game["home_id"] else (as_ > hs)
         return ("win", p) if won else ("loss", 1 - p)
@@ -95,6 +104,8 @@ def z_score(forecast, result, game):
     d = forecast.get("distribution") or {}
     if not d or result["status"] != "final" or forecast["market_type"] not in ("total", "spread", "moneyline"):
         return None
+    if d.get("family") == "poisson":
+        return None          # z for few goals is misleading; soccer misses use the outcome probability instead
     hs, as_ = result["home_score"], result["away_score"]
     if forecast["market_type"] == "total":
         return ((hs + as_) - (d["home_mean"] + d["away_mean"])) / d["total_sd"]
@@ -184,6 +195,55 @@ def review_row(forecast, result, game, at_tip, corrected, lines=None):
             "crps": None,
             "error_class": classify(forecast, result, outcome, p_outcome, z, at_tip, corrected, minutes),
             "metrics": metrics, "reviewer_version": REVIEWER}
+
+
+def soccer_result_row(game, observed_at):
+    """Soccer results use the 90-MINUTE score (markets settle on it); final incl. extra time kept in details.
+    A final whose 90-minute score is unknown returns None: graded later, never on the wrong score."""
+    from ..models.soccer import regulation
+    status = "final" if game["status"] == "final" else game["status"] if game["status"] in VOID else None
+    if status is None:
+        return None
+    score = regulation(game) if status == "final" else None
+    if status == "final" and score is None:
+        return None
+    content = {"game_id": game["game_id"], "status": status, "home_score": score[0] if score else None,
+               "away_score": score[1] if score else None}
+    revision = _hash(content)[:16]
+    return {"id": f"result:{game['game_id']}:{revision}", "league_id": game["league_id"], **content,
+            "revision": revision, "source": game["source"], "observed_at": observed_at,
+            "details": {"scored_on": "90 minutes", "final_home": game.get("home_score"),
+                        "final_away": game.get("away_score"), "extra_time": (game.get("raw") or {}).get("extra_time"),
+                        "shootout": (game.get("raw") or {}).get("shootout")}}
+
+
+def settle_soccer(store, run, competition, day, now=None, fetch=None):
+    from ..sports.soccer import slate as soccer_slate
+    now = now or datetime.now(timezone.utc)
+    kw = {"fetch": fetch} if fetch else {}
+    games = soccer_slate.pull(store, run, competition, day, now=now, standings=False, **kw)
+    reviews = []
+    for game in games:
+        result = soccer_result_row(game, now.isoformat())
+        if result is None:
+            if store.select("forecasts", {"game_id": game["game_id"]}, limit=1):
+                run.count("games_unresolved", 1)
+            continue
+        forecasts = store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at")
+        earlier = store.select("results", {"game_id": game["game_id"]}, limit=50)
+        corrected = any(r["revision"] != result["revision"] for r in earlier)
+        if not store.get("results", {"id": result["id"]}):
+            store.insert("results", result)
+            run.count("results_new", 1)
+        rows = [r for r in (review_row(f, result, game, {}, corrected) for f in forecasts) if r is not None]
+        known = store.get_many("reviews", [r["review_id"] for r in rows])
+        fresh = [r for r in rows if r["review_id"] not in known]
+        for i in range(0, len(fresh), 400):
+            store.insert("reviews", fresh[i:i + 400])
+        run.count("reviews_new", len(fresh))
+        run.count("reviews_unchanged", len(rows) - len(fresh))
+        reviews.extend(rows)
+    return games, reviews
 
 
 def settle_game(store, game, now):

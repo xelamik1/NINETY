@@ -321,8 +321,8 @@ def watch_lineups(ctx, args, sleep=None, clock=None, fetch=None):
     return text
 
 
-@command("run-slate", "Freeze pregame forecasts for a day's games (moneyline, totals, spreads; never overwritten).",
-         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+@command("run-slate", "Freeze pregame forecasts for a day's games (never overwritten). NBA or a soccer competition.",
+         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER, "help": "league"}),
           (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"}),
           (("--no-explain",), {"action": "store_true", "help": "skip AI/template explanations"})])
 def run_slate_command(ctx, args):
@@ -334,6 +334,22 @@ def run_slate_command(ctx, args):
         date.fromisoformat(day)
     except ValueError:
         raise ValueError("--date must be YYYY-MM-DD") from None
+    if args.league in SOCCER:
+        from .run import forecast_soccer
+        games, rows, refused = forecast_soccer.run_slate(ctx.store, ctx.run, args.league, day)
+        c = ctx.run.counts
+        names = {t["team_id"]: t["name"] for t in ctx.store.get_many(
+            "teams", sorted({g[k] for g in games for k in ("home_id", "away_id")})).values()} if games else {}
+        out = [f"{args.league} {day}: {c.get('games_forecast', 0)} matches forecast, {c.get('forecasts_new', 0)} new rows "
+               f"({c.get('forecasts_unchanged', 0)} unchanged), {c.get('not_pregame', 0)} refused. 90-minute markets."]
+        for g in games:
+            p = {r["selection"]: r["probability"] for r in rows if r["game_id"] == g["game_id"] and r["market_type"] == "1x2"}
+            if p:
+                low = any("few matches" in m for r in rows if r["game_id"] == g["game_id"] for m in r["missing"])
+                out.append(f"  {names.get(g['home_id'], '?')} v {names.get(g['away_id'], '?')}: home {p[g['home_id']]:.0%} "
+                           f"draw {p['draw']:.0%} away {p[g['away_id']]:.0%}" + ("  [low data]" if low else ""))
+        out.append("Baseline Poisson model (unproven; clubs outside our leagues are marked low data).")
+        return "\n".join(out)
     rows, refused = forecast.run_slate(ctx.store, ctx.run, day, settings=ctx.settings, explain=not args.no_explain)
     c = ctx.run.counts
     text = (f"NBA {day}: {c.get('games_forecast', 0)} games forecast, {c.get('forecasts_new', 0)} new rows "
@@ -398,7 +414,7 @@ def value_view_command(ctx, args):
 
 
 @command("settle", "After games end: store results, grade every frozen forecast, classify each error.",
-         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER, "help": "league"}),
           (("--date",), {"default": None, "help": "YYYY-MM-DD game date (default: yesterday, US Eastern)"})])
 def settle_command(ctx, args):
     from datetime import date, timedelta
@@ -409,9 +425,12 @@ def settle_command(ctx, args):
         date.fromisoformat(day)
     except ValueError:
         raise ValueError("--date must be YYYY-MM-DD") from None
-    games, reviews = settle.settle(ctx.store, ctx.run, day)
+    if args.league in SOCCER:
+        games, reviews = settle.settle_soccer(ctx.store, ctx.run, args.league, day)
+    else:
+        games, reviews = settle.settle(ctx.store, ctx.run, day)
     c = ctx.run.counts
-    lines = [f"NBA {day}: {c.get('results_new', 0)} new results, {c.get('reviews_new', 0)} new reviews "
+    lines = [f"{args.league} {day}: {c.get('results_new', 0)} new results, {c.get('reviews_new', 0)} new reviews "
              f"({c.get('reviews_unchanged', 0)} already graded); {c.get('games_unresolved', 0)} games not final yet."]
     for role, s in sorted(settle.summary(reviews).items()):
         scored = f"log loss {s['log_loss']:.3f}, Brier {s['brier']:.3f} (n={s['n']})" if s["n"] else "nothing scored"

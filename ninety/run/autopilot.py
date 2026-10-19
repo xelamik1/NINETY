@@ -68,7 +68,7 @@ def default_actions(settings):
     """The real jobs. Tests replace these with stand-ins."""
     from ..sports.nba import availability, injury_report, kalshi, lineups, polymarket, slate
     from ..sports.soccer import backfill as soccer_backfill, slate as soccer_slate
-    from . import forecast, settle
+    from . import forecast, forecast_soccer, settle
 
     def nba_window(store, run, day, now):
         games = slate.pull(store, run, day, now=now)
@@ -85,6 +85,7 @@ def default_actions(settings):
             games = soccer_slate.pull(store, run, comp, day, now=now, standings=False)
             if games:
                 soccer_kalshi.pull(store, run, comp, day, games, now=now)
+                forecast_soccer.run_slate(store, run, comp, day, now=now)
 
     def lineup_poll(store, run, day, now, state):
         lineups.poll(store, run, day, state, now=now, cutoff=PROJECT_INSIDE)
@@ -96,6 +97,8 @@ def default_actions(settings):
 
     def settle_day(store, run, day, now):
         settle.settle(store, run, day, now=now)
+        for comp in SOCCER:
+            settle.settle_soccer(store, run, comp, day, now=now)
 
     def catchup(store, run, day, now):
         for comp, season in CATCHUP:

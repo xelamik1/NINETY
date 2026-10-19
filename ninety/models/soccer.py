@@ -1,0 +1,146 @@
+"""Baseline soccer goal model (roadmap B8; the proper Dixon-Coles model is C8).
+
+Expected goals for a match:
+    home = exp(base[competition] + home_edge + attack[home] - defence[away])
+    away = exp(base[competition]             + attack[away] - defence[home])
+After each match every number moves a small step toward what happened (an online Poisson
+fit, like an exponentially weighted average). Clubs share ONE rating across competitions,
+so Champions League games connect the leagues. At a club's first game of a new season its
+ratings shrink toward average (transfers, promotion). Only 90-minute scores are used:
+extra time and penalties are a different game state and markets settle on 90 minutes.
+
+replay() is pure and each match's expectation is recorded before that match is learned from.
+The score grid treats home and away goals as independent Poisson counts (no low-score
+correction yet) and gives 1X2, totals, both-teams-to-score and spreads from the same numbers.
+"""
+from dataclasses import asdict, dataclass
+from datetime import datetime
+import hashlib
+import json
+import math
+from .outputs import ScoreDistribution
+
+START_BASE = math.log(1.35)        # ~1.35 goals per team per match before any data
+
+
+@dataclass(frozen=True)
+class SoccerParams:
+    lr: float = 0.04
+    base_lr: float = 0.01
+    home_edge: float = 0.20        # log scale: ~22% more goals at home
+    carry_over: float = 0.7
+
+    def as_dict(self):
+        return asdict(self)
+
+    def version_id(self):
+        digest = hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:10]
+        return f"soccer-poisson-v1-{digest}"
+
+
+def regulation(game):
+    """90-minute score -> (home, away) or None if unknown."""
+    raw = game.get("raw") or {}
+    reg = raw.get("regulation_score")
+    if reg and reg[0] is not None and reg[1] is not None:
+        return int(reg[0]), int(reg[1])
+    if not raw.get("extra_time") and game.get("home_score") is not None and game.get("away_score") is not None:
+        return int(game["home_score"]), int(game["away_score"])
+    return None
+
+
+def _instant(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def replay(games, params=SoccerParams()):
+    """-> per-match expectations (home_exp, away_exp), recorded before each match updates anything."""
+    ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
+    att, dfn, season_of, base = {}, {}, {}, {}
+    out = []
+    for g in ordered:
+        h, a, comp = g["home_id"], g["away_id"], g["league_id"]
+        for t in (h, a):
+            if t in season_of and season_of[t] != g["season"]:
+                att[t] = att.get(t, 0.0) * params.carry_over
+                dfn[t] = dfn.get(t, 0.0) * params.carry_over
+            season_of[t] = g["season"]
+        b = base.get(comp, START_BASE)
+        edge = 0.0 if g.get("neutral_site") else params.home_edge
+        lam_h = math.exp(b + edge + att.get(h, 0.0) - dfn.get(a, 0.0))
+        lam_a = math.exp(b + att.get(a, 0.0) - dfn.get(h, 0.0))
+        score = regulation(g)
+        out.append({"game_id": g["game_id"], "home_exp": lam_h, "away_exp": lam_a, "score": score})
+        if score is None or g.get("status") != "final":
+            continue
+        gh, ga = score
+        att[h] = att.get(h, 0.0) + params.lr * (gh - lam_h)
+        dfn[a] = dfn.get(a, 0.0) - params.lr * (gh - lam_h)
+        att[a] = att.get(a, 0.0) + params.lr * (ga - lam_a)
+        dfn[h] = dfn.get(h, 0.0) - params.lr * (ga - lam_a)
+        base[comp] = b + params.base_lr * ((gh + ga) / 2 - (lam_h + lam_a) / 2)
+    return out
+
+
+def _poisson(lam, n):
+    p = [math.exp(-lam)]
+    for k in range(1, n + 1):
+        p.append(p[-1] * lam / k)
+    return p
+
+
+class SoccerGrid:
+    """P(home goals = i, away goals = j) for 0..MAX, normalised."""
+    MAX = 10
+
+    def __init__(self, home_exp, away_exp):
+        ph, pa = _poisson(home_exp, self.MAX), _poisson(away_exp, self.MAX)
+        cells = {(i, j): ph[i] * pa[j] for i in range(self.MAX + 1) for j in range(self.MAX + 1)}
+        norm = sum(cells.values())
+        self.cells = {k: v / norm for k, v in cells.items()}
+
+    def one_x_two(self):
+        home = sum(p for (i, j), p in self.cells.items() if i > j)
+        draw = sum(p for (i, j), p in self.cells.items() if i == j)
+        return home, draw, 1.0 - home - draw
+
+    def total(self, line):
+        over = sum(p for (i, j), p in self.cells.items() if i + j > line)
+        push = sum(p for (i, j), p in self.cells.items() if i + j == line)
+        return over, 1.0 - over - push, push
+
+    def btts(self):
+        return sum(p for (i, j), p in self.cells.items() if i > 0 and j > 0)
+
+    def spread(self, side, line):
+        """side home/away at handicap `line` (e.g. -1.5 = must win by 2+) -> (cover, lose, push)."""
+        sign = 1 if side == "home" else -1
+        cover = sum(p for (i, j), p in self.cells.items() if sign * (i - j) + line > 0)
+        push = sum(p for (i, j), p in self.cells.items() if sign * (i - j) + line == 0)
+        return cover, 1.0 - cover - push, push
+
+
+class SoccerPlugin:
+    kind = "soccer_poisson"
+    output = ScoreDistribution
+    default_params = SoccerParams()
+
+    @staticmethod
+    def params_from(row):
+        names = set(SoccerParams.__dataclass_fields__)
+        return SoccerParams(**{k: v for k, v in row["params"].items() if k in names})
+
+    @staticmethod
+    def version_for(params):
+        return params.version_id()
+
+    @staticmethod
+    def predict(packet, params, version_id=""):
+        stub = {k: packet[k] for k in ("game_id", "league_id", "season", "scheduled_at", "home_id", "away_id")}
+        stub.update({"neutral_site": packet.get("neutral_site"), "status": "scheduled", "raw": {}})
+        rows = replay(packet["history"] + [stub], params)
+        row = next(r for r in reversed(rows) if r["game_id"] == packet["game_id"])
+        total = row["home_exp"] + row["away_exp"]
+        return ScoreDistribution(home_mean=row["home_exp"], away_mean=row["away_exp"], total_sd=math.sqrt(total),
+                                 margin_sd=math.sqrt(total), family="poisson",
+                                 model_version=version_id or params.version_id())
