@@ -7,7 +7,7 @@ name = "ninety-ai"
 version = "0.1.0"
 description = "NINETY audit-first forecast receipts and research foundation"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["pdfplumber>=0.11"]   # official NBA injury report PDFs (Alex OK 2026-10-18)
 
 [project.scripts]
 ninety = "ninety.__main__:main"
