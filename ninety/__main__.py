@@ -636,7 +636,13 @@ def models_command(ctx, args):
     out = []
     for r in rows:
         locked = (r.get("metrics") or {}).get("locked") or {}
-        score = f"locked log loss {locked['log_loss']:.4f} n={locked['n']}" if locked.get("n") else "not evaluated"
+        if locked.get("n"):
+            score = f"locked log loss {locked['log_loss']:.4f} n={locked['n']}"
+        elif (locked.get("total") or {}).get("n"):
+            score = (f"locked total CRPS {locked['total']['crps']:.2f}, margin CRPS {locked['margin']['crps']:.2f} "
+                     f"n={locked['total']['n']}")
+        else:
+            score = "not evaluated"
         out.append(f"  {r['status']:<10} {r['version_id']:<40} {score}"
                    + (f"  approved by {r['approved_by']}" if r.get("approved_by") else ""))
     return "\n".join(out)
