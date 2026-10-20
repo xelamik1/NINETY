@@ -1,3 +1,4 @@
+import hermetic_env  # noqa: F401  (drop personal NINETY_* settings before anything reads them)
 import copy
 import os
 from pathlib import Path

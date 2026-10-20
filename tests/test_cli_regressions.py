@@ -1,4 +1,5 @@
 """Exercise the real command-line boundary, not only direct dispatch calls."""
+import hermetic_env  # noqa: F401  (drop personal NINETY_* settings before anything reads them)
 import json
 import os
 from pathlib import Path
