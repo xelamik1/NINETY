@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import threading
 from .base import StoreError
 from .schema import table
 
@@ -49,7 +50,7 @@ def _load(path, table_name, where, now):
 
 def _save(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp = path.with_suffix(f".{os.getpid()}-{threading.get_ident()}.tmp")   # web server threads too
     tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, path)
 

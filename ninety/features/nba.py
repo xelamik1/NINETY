@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from ..models.boxsums import league_log_rows, team_boxes
 from ..models.games import COUNTED_PHASES
 from ..eastern import to_eastern
+from ..store.cache import cached_rows
 
 RESULT_KNOWN_AFTER = timedelta(hours=4)
 
@@ -24,8 +25,7 @@ def _instant(value):
 def history_as_of(store, cutoff, league_id="NBA", observations=None):
     """Finished games known by `cutoff`, in time order. `observations` (all games rows) can be passed
     in once and reused for a whole slate."""
-    rows = observations if observations is not None else store.select_all("games", {"league_id": league_id},
-                                                                         order_by="observed_at")
+    rows = observations if observations is not None else cached_rows(store, "games", {"league_id": league_id})
     latest = {}
     for row in rows:
         if _instant(row["observed_at"]) <= cutoff:

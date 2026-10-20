@@ -7,6 +7,7 @@ search(): teams, players and nearby games by name (accent- and case-insensitive)
 from datetime import datetime, timezone
 import unicodedata
 from .. import providers
+from ..store.cache import cached_rows
 
 
 def _instant(v):
@@ -79,7 +80,7 @@ def search(store, q, limit=30, now=None):
     if team_hits:
         now = now or datetime.now(timezone.utc)
         latest = {}
-        for g in store.select_all("games", order_by="observed_at"):
+        for g in cached_rows(store, "games", {}):
             if g["home_id"] in team_hits or g["away_id"] in team_hits:
                 latest[g["game_id"]] = g
         near = sorted([g for g in latest.values() if abs((_instant(g["scheduled_at"]) - now).days) <= 7],

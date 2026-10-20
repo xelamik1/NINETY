@@ -6,6 +6,8 @@ If any player who played has a missing count, that team's box for that game is
 marked unavailable (None). It is never filled with zeros: a model must then fall
 back to something it knows (points), not pretend the missing stats were 0.
 """
+from ..store.cache import cached_rows
+
 NEEDED = ("pts", "fga", "fta", "oreb", "tov")
 
 
@@ -14,7 +16,7 @@ def league_log_rows(store, league_id="NBA"):
     Never read the whole table: it also holds every soccer line and times out on Supabase."""
     rows = []
     for team in store.select_all("teams", {"league_id": league_id}, order_by="team_id"):
-        rows += store.select_all("player_game_logs", {"team_id": team["team_id"]}, order_by="observed_at")
+        rows += cached_rows(store, "player_game_logs", {"team_id": team["team_id"]})
     rows.sort(key=lambda r: r["observed_at"])
     return rows
 
