@@ -4,6 +4,7 @@ Runs on Alex's PC or server only. The secret key comes from Settings (env or the
 private secret file) and is sent in request headers; it is never logged, printed,
 or put in error messages. Row Level Security blocks every other key.
 """
+from datetime import datetime, timezone
 import json
 import urllib.error
 import urllib.parse
@@ -12,6 +13,10 @@ from .base import Store, StoreError
 from .schema import tables
 
 MAX_RESPONSE = 20_000_000
+
+
+def _utc_text(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat()
 
 
 def _filter_value(kind, value):
@@ -133,8 +138,10 @@ class SupabaseStore(Store):
     def _update(self, table_name, key, changes):
         self._call("PATCH", table_name, self._filters(table_name, key), body=changes, prefer="return=minimal")
 
-    def _select(self, table_name, where, order_by, descending, limit, offset=0):
+    def _select(self, table_name, where, order_by, descending, limit, offset=0, newer_than=None):
         query = self._filters(table_name, where)
+        if newer_than:
+            query[newer_than[0]] = "gt." + _utc_text(newer_than[1])
         columns = [order_by] if isinstance(order_by, str) else list(order_by or [])
         if columns:
             query["order"] = ",".join(f"{c}.{'desc' if descending else 'asc'}" for c in columns)
