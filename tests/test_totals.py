@@ -124,3 +124,29 @@ class TrainTotalsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OvertimeTest(unittest.TestCase):
+    def games(self, ot_period):
+        rows = synthetic_games()[:30]
+        for g in rows:
+            g["period"] = 4
+        rows[5] = dict(rows[5], period=ot_period)            # one game goes to overtime
+        return rows
+
+    def test_ot_game_does_not_inflate_pace_when_adjusted(self):
+        rows = self.games(6)                                  # double overtime: 58 minutes
+        boxes = boxes_for(rows, poss=100.0)
+        boxes.update({(rows[5]["game_id"], rows[5][s]): {"possessions": 121.0} for s in ("home_id", "away_id")})
+        plain = totals.replay(rows, boxes, TotalsParams())
+        adjusted = totals.replay(rows, boxes, TotalsParams(ot_adjust=True))
+        self.assertEqual(plain[:6], adjusted[:6])             # identical up to and including that game
+        later_plain = [r["exp_total"] for r in plain[6:]]
+        later_adj = [r["exp_total"] for r in adjusted[6:]]
+        self.assertLess(sum(later_adj), sum(later_plain))     # 121 poss in 58 min ~ 100 per 48: no pace jump
+
+    def test_default_behaviour_unchanged_and_missing_period(self):
+        rows = synthetic_games()[:30]                         # no period field at all
+        boxes = boxes_for(rows)
+        self.assertEqual(totals.replay(rows, boxes, TotalsParams(ot_adjust=True)),
+                         totals.replay(rows, boxes, TotalsParams()))   # no OT known = treated as 48 minutes

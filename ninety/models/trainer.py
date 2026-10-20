@@ -190,7 +190,8 @@ def champion(store, kind="elo", league_id="NBA"):
 # ---------------- totals (P2.3) ----------------
 
 TOTALS_GRID = {"rate_lr": (0.03, 0.06, 0.1), "pace_lr": (0.03, 0.06, 0.1, 0.15),
-               "carry_over": (0.3, 0.5, 0.7, 0.9), "home_edge": (1.0, 2.5, 4.0, 5.0)}
+               "carry_over": (0.3, 0.5, 0.7, 0.9), "home_edge": (1.0, 2.5, 4.0, 5.0),
+               "ot_adjust": (False, True)}
 
 
 def totals_candidates():
@@ -246,7 +247,8 @@ def train_totals(games, boxes, grid=None):
         "params": best["params"].as_dict(),
         "sigma_total": round(best["sigma_total"], 3), "sigma_margin": round(best["sigma_margin"], 3),
         "grid_size": len(grid),
-        "edge_of_grid": [k for k, v in TOTALS_GRID.items() if full_grid and best["params"].as_dict()[k] in (min(v), max(v))],
+        "edge_of_grid": [k for k, v in TOTALS_GRID.items() if full_grid and not isinstance(v[0], bool)
+                         and best["params"].as_dict()[k] in (min(v), max(v))],
         "blocks": {"warmup": sum(v == "warmup" for v in labels.values()), "dev": len(dev_rows), "locked": len(locked_rows)},
         "possessions_known_share": round(sum(r["possessions_known"] for r in best["rows"]) / len(best["rows"]), 3),
         "dev": {"total": tm.score(dev_rows, "exp_total", "total", best["sigma_total"]),
