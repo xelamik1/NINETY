@@ -5,7 +5,9 @@ private secret file) and is sent in request headers; it is never logged, printed
 or put in error messages. Row Level Security blocks every other key.
 """
 from datetime import datetime, timezone
+import hashlib
 import json
+from pathlib import Path
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -154,6 +156,10 @@ class SupabaseStore(Store):
 def open_store(settings):
     """Pick the backend from settings (NINETY_STORE=local|supabase)."""
     if settings.store_backend == "supabase":
-        return SupabaseStore(settings.secrets.get("SUPABASE_URL", ""), settings.secrets.get("SUPABASE_SECRET_KEY", ""))
+        url = settings.secrets.get("SUPABASE_URL", "")
+        store = SupabaseStore(url, settings.secrets.get("SUPABASE_SECRET_KEY", ""))
+        # local copy of append-only evidence (store/cache.py), one folder per project
+        store.cache_dir = str(Path(settings.local_db).parent / "cache" / ("supabase-" + hashlib.sha256(url.encode()).hexdigest()[:8]))
+        return store
     from .local import LocalStore
     return LocalStore(settings.local_db)
