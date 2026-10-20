@@ -14,9 +14,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
-from . import data
+from . import data, live
 
 CACHE_SECONDS = 60
+LIVE_SECONDS = 30
 LEAGUES = ("NBA", "EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -46,6 +47,16 @@ async function slatePage() {
   LEAGUES.forEach(l => { const o = el("option", l); o.value = l; if (l === league) o.selected = true; sel.appendChild(o); });
   const d = el("input"); d.type = "date"; d.name = "date"; d.value = day; const b = el("button", "Show");
   form.append(sel, " ", d, " ", b); app.appendChild(form);
+  const sq = el("input"); sq.placeholder = "Search team or player"; const sres = el("div");
+  sq.addEventListener("input", async () => {
+    sres.textContent = ""; if (sq.value.trim().length < 2) return;
+    const r = await getJSON("/api/search?q=" + encodeURIComponent(sq.value));
+    r.results.forEach(x => {
+      if (x.kind === "game") { const a = el("a", x.name + " (" + x.league + ", " + x.status + ")"); a.href = "/game/" + encodeURIComponent(x.id); sres.append(a, el("br")); }
+      else sres.appendChild(el("div", x.kind + ": " + x.name + (x.team ? " - " + x.team : "") + " (" + x.league + ")"));
+    });
+  });
+  app.append(el("p"), sq, sres);
   const s = await getJSON(`/api/slate?league=${encodeURIComponent(league)}&date=${encodeURIComponent(day)}`);
   if (!s.games.length) { app.appendChild(el("p", "No games stored for this day.", "muted")); return; }
   const rows = s.games.map(g => {
@@ -66,6 +77,19 @@ async function gamePage(id) {
   app.appendChild(el("p", `${new Date(g.scheduled_at).toLocaleString()} · ${g.status}` + (g.score ? ` · ${g.score[0]}-${g.score[1]}` : "") +
     (g.regulation_score && g.score && (g.regulation_score[0] !== g.score[0] || g.regulation_score[1] !== g.score[1]) ? ` (90 min ${g.regulation_score[0]}-${g.regulation_score[1]})` : ""), "muted"));
   const name = id => id === g.home.id ? g.home.name : id === g.away.id ? g.away.name : id;
+  if (g.status === "live" || g.status === "scheduled") {
+    const box = el("div"); app.appendChild(box);
+    const tick = async () => {
+      try {
+        const l = await getJSON("/api/live/" + encodeURIComponent(id)); box.textContent = "";
+        if (!l.available || l.state === "pre") return;
+        box.appendChild(el("h2", "LIVE: " + g.home.name + " " + l.score[0] + " - " + l.score[1] + " " + g.away.name + " | " + (l.detail || "")));
+        if (l.players.length) box.appendChild(table(["Player", "Min", "Pts", "Reb", "Ast"], l.players.map(p => [p.name, p.min, p.pts, p.reb, p.ast])));
+        box.appendChild(el("p", "Live stats are display only; the forecasts below were frozen before the game.", "muted"));
+      } catch (e) {}
+    };
+    tick(); setInterval(tick, 30000);
+  }
   app.appendChild(el("h2", "Game markets (model probability)"));
   const tm = g.team_markets.sort((a, b) => a.market.localeCompare(b.market) || (a.line || 0) - (b.line || 0));
   app.appendChild(table(["Market", "Pick", "Line", "Model", "Frozen at"], tm.map(f => [f.market, name(f.selection), f.line, pct(f.probability), f.horizon])));
@@ -139,6 +163,16 @@ def make_handler(store_factory, report_fn=None):
                         return self._json({"error": "bad game id"}, 400)
                     view = self._cached(("game", game_id), lambda: data.game(store_factory(), game_id))
                     return self._json(view) if view else self._json({"error": "game not found"}, 404)
+                if parts.path.startswith("/api/live/"):
+                    game_id = unquote(parts.path[len("/api/live/"):])
+                    if not game_id or len(game_id) > 64:
+                        return self._json({"error": "bad game id"}, 400)
+                    view = self._cached(("live", game_id, int(time.monotonic() // LIVE_SECONDS)),
+                                        lambda: live.live(store_factory(), game_id))
+                    return self._json(view) if view else self._json({"error": "game not found"}, 404)
+                if parts.path == "/api/search":
+                    term = (q.get("q") or [""])[0][:60]
+                    return self._json(self._cached(("search", term.lower()), lambda: live.search(store_factory(), term)))
                 if parts.path == "/api/report" and report_fn:
                     days = int((q.get("days") or ["7"])[0])
                     return self._json(self._cached(("report", days), lambda: report_fn(days)))
