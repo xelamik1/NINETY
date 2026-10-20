@@ -55,3 +55,22 @@ def summary(pairs):
     se = (sum((x - mean) ** 2 for x in losses) / max(1, len(losses) - 1)) ** 0.5 / len(losses) ** 0.5
     return {"n": len(pairs), "log_loss": round(ll, 5), "log_loss_se": round(se, 5), "brier": round(b, 5),
             "accuracy": round(accuracy(pairs), 4), "calibration": calibration(pairs)}
+
+
+def paired_difference(losses_a, losses_b):
+    """Compare two models on the SAME games: mean of (loss_a - loss_b), its standard error, and a
+    verdict. Negative = model A is better. Pairing removes the game-to-game noise both share, so this
+    is far sharper than comparing two separate averages with overlapping error bars."""
+    if len(losses_a) != len(losses_b) or not losses_a:
+        return {"n": 0}
+    diffs = [a - b for a, b in zip(losses_a, losses_b)]
+    n = len(diffs)
+    mean = sum(diffs) / n
+    se = (sum((d - mean) ** 2 for d in diffs) / max(1, n - 1)) ** 0.5 / n ** 0.5
+    verdict = ("A better" if mean + 2 * se < 0 else "B better" if mean - 2 * se > 0 else "not distinguishable")
+    return {"n": n, "mean_difference": round(mean, 5), "se": round(se, 5), "verdict": verdict}
+
+
+def log_losses(pairs):
+    """Per-forecast log loss, in order (for paired comparisons)."""
+    return [-math.log(min(max(p if y else 1 - p, EPS), 1 - EPS)) for p, y in pairs]

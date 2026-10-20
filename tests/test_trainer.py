@@ -161,3 +161,28 @@ def mock_grid():
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PairedAndLooksTest(unittest.TestCase):
+    def test_paired_difference(self):
+        better = metrics.paired_difference([0.5, 0.6, 0.4, 0.5] * 20, [0.7, 0.8, 0.6, 0.7] * 20)
+        self.assertEqual(better["verdict"], "A better")
+        same = metrics.paired_difference([0.5, 0.7] * 10, [0.7, 0.5] * 10)
+        self.assertEqual(same["verdict"], "not distinguishable")
+        self.assertEqual(metrics.paired_difference([], []), {"n": 0})
+
+    def test_locked_looks_counted(self):
+        store = LocalStore()
+        try:
+            store.upsert("teams", teams.store_rows())
+            store.insert("games", synthetic_games())
+            with mock_grid():
+                with RunLog(store, "train", {}) as run:
+                    _, first = trainer.run_training(store, run)
+                    _, again = trainer.run_training(store, run)          # same data + settings: same look
+            self.assertEqual((first["locked_looks"], again["locked_looks"]), (1, 1))
+            self.assertIn("vs_default_elo", first["paired"])
+            exp = store.select("experiments")[0]
+            self.assertEqual(exp["design"]["kind"], "elo")
+        finally:
+            store.close()

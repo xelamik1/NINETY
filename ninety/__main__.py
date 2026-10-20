@@ -555,6 +555,18 @@ def train_command(ctx, args):
              "Calibration on LOCKED (band: predicted -> happened, n):"]
     for c in r["locked"].get("calibration", []):
         lines.append(f"    {c['band']}: {c['mean_p']:.2f} -> {c['observed']:.2f}  (n={c['n']})")
+
+    def _paired(label, d):
+        if not d or not d.get("n"):
+            return f"  {label}: n=0"
+        return (f"  {label}: difference {d['mean_difference']:+.4f} (±{d['se']:.4f}, n={d['n']}) -> "
+                + {"A better": "this model is better", "B better": "this model is WORSE",
+                   "not distinguishable": "not distinguishable yet"}[d["verdict"]])
+    lines.append("Paired on the same locked games (log loss; negative = this model better):")
+    lines.append(_paired("vs default Elo", r["paired"]["vs_default_elo"]))
+    lines.append(_paired("vs home-rate baseline", r["paired"]["vs_home_rate"]))
+    lines.append(f"Locked block looked at {r.get('locked_looks', '?')} time(s) for elo"
+                 + (" - WARNING: it is getting less 'unseen'; judge on live frozen forecasts instead." if (r.get("locked_looks") or 0) > 5 else "."))
     if r.get("edge_of_grid"):
         lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range; "
                      "the best value may lie beyond it (widen GRID in ninety/models/trainer.py).")
@@ -583,6 +595,17 @@ def _train_totals(ctx):
              row("dev margin", r["dev"]["margin"]), row("LOCKED margin: this model", r["locked"]["margin"]),
              row("LOCKED margin: baseline", r["baselines"]["locked"]["margin"]),
              f"Baseline = {r['baselines']['description']}."]
+
+    def _paired(label, d):
+        if not d or not d.get("n"):
+            return f"  {label}: n=0"
+        return (f"  {label}: difference {d['mean_difference']:+.4f} (±{d['se']:.4f}, n={d['n']}) -> "
+                + {"A better": "this model is better", "B better": "this model is WORSE",
+                   "not distinguishable": "not distinguishable yet"}[d["verdict"]])
+    lines.append("Paired on the same locked games (CRPS in points; negative = this model better):")
+    lines.append(_paired("totals vs baseline", r["paired"]["total_crps_vs_baseline"]))
+    lines.append(_paired("margins vs baseline", r["paired"]["margin_crps_vs_baseline"]))
+    lines.append(f"Locked block looked at {r.get('locked_looks', '?')} time(s) for totals.")
     if r.get("edge_of_grid"):
         lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")
     lines.append(f"Saved as challenger {version_id}.")

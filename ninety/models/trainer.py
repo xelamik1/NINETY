@@ -27,8 +27,8 @@ from .ratings import version_row
 
 WARMUP_SHARE = 0.15
 LOCKED_SHARE = 0.20
-GRID = {"k": (15.0, 20.0, 25.0, 30.0), "home_edge": (60.0, 80.0, 100.0),
-        "carry_over": (0.6, 0.75, 0.9), "b2b_penalty": (0.0, 25.0, 50.0)}
+GRID = {"k": (15.0, 20.0, 25.0, 30.0, 37.5, 45.0), "home_edge": (40.0, 60.0, 80.0, 100.0),
+        "carry_over": (0.6, 0.75, 0.9, 1.0), "b2b_penalty": (0.0, 25.0, 50.0, 75.0)}
 MIN_GAMES = 200
 
 
@@ -113,6 +113,15 @@ def train(games, grid=None):
             "home_rate_locked": metrics.summary([(home_rate, p["home_won"]) for p in locked_games]),
             "home_rate": round(home_rate, 4),
         },
+        # same locked games, model vs alternative (negative = this model better)
+        "paired": {
+            "vs_default_elo": metrics.paired_difference(
+                metrics.log_losses(_pairs(best["predictions"], is_locked)),
+                metrics.log_losses(_pairs(default_predictions, is_locked))),
+            "vs_home_rate": metrics.paired_difference(
+                metrics.log_losses(_pairs(best["predictions"], is_locked)),
+                metrics.log_losses([(home_rate, p["home_won"]) for p in locked_games])),
+        },
         "edge_of_grid": [k for k, values in GRID.items() if full_grid
                          and best["params"].as_dict()[k] in (min(values), max(values))],
         "data_hash": data_hash(games),
@@ -149,6 +158,7 @@ def run_training(store, run, league_id="NBA"):
         run.count("versions_new", 1)
     else:
         run.count("versions_existing", 1)     # same settings on the same data: already recorded
+    report["locked_looks"] = record_locked_look(store, "elo", report, row["version_id"], league_id)
     return row["version_id"], report
 
 
@@ -179,8 +189,8 @@ def champion(store, kind="elo", league_id="NBA"):
 
 # ---------------- totals (P2.3) ----------------
 
-TOTALS_GRID = {"rate_lr": (0.03, 0.06, 0.1), "pace_lr": (0.03, 0.06, 0.1),
-               "carry_over": (0.5, 0.7, 0.9), "home_edge": (1.0, 2.5, 4.0)}
+TOTALS_GRID = {"rate_lr": (0.03, 0.06, 0.1), "pace_lr": (0.03, 0.06, 0.1, 0.15),
+               "carry_over": (0.3, 0.5, 0.7, 0.9), "home_edge": (1.0, 2.5, 4.0, 5.0)}
 
 
 def totals_candidates():
@@ -243,6 +253,12 @@ def train_totals(games, boxes, grid=None):
                 "margin": tm.score(dev_rows, "exp_margin", "margin", best["sigma_margin"])},
         "locked": {"total": tm.score(locked_rows, "exp_total", "total", best["sigma_total"]),
                    "margin": tm.score(locked_rows, "exp_margin", "margin", best["sigma_margin"])},
+        "paired": {"total_crps_vs_baseline": metrics.paired_difference(
+                       [tm.crps_normal(r["total"], r["exp_total"], best["sigma_total"]) for r in locked_rows],
+                       [tm.crps_normal(r["total"], r["exp_total"], b_total) for r in base_locked]),
+                   "margin_crps_vs_baseline": metrics.paired_difference(
+                       [tm.crps_normal(r["margin"], r["exp_margin"], best["sigma_margin"]) for r in locked_rows],
+                       [tm.crps_normal(r["margin"], r["exp_margin"], b_margin) for r in base_locked])},
         "baselines": {"locked": {"total": tm.score(base_locked, "exp_total", "total", b_total),
                                  "margin": tm.score(base_locked, "exp_margin", "margin", b_margin)},
                       "description": "total = average of all earlier totals; margin = dev-average home margin"},
@@ -276,4 +292,29 @@ def run_totals_training(store, run, league_id="NBA"):
         run.count("versions_new", 1)
     else:
         run.count("versions_existing", 1)
+    report["locked_looks"] = record_locked_look(store, "totals", report, row["version_id"], league_id)
     return row["version_id"], report
+
+
+# ---------------- locked-block budget (C1 / P2.2c) ----------------
+
+LOCKED_LOOK_WARNING = 5
+
+
+def record_locked_look(store, kind, report, version_id, league_id="NBA"):
+    """Every training run that scores the locked block is logged as an experiment. The more often the
+    locked games are looked at, the less 'unseen' they are; the count is printed with every report."""
+    import hashlib as _h
+    key = json.dumps([kind, report["data_hash"], version_id], sort_keys=True)
+    row = {"experiment_id": "exp:locked:" + _h.sha256(key.encode()).hexdigest()[:24],
+           "hypothesis": f"{kind} settings chosen on dev blocks generalise to the locked block",
+           "design": {"kind": kind, "league_id": league_id, "data_hash": report["data_hash"], "version_id": version_id,
+                      "blocks": report["blocks"], "what": "locked-block evaluation (one look)"},
+           "result": {"locked": report.get("locked"), "paired": report.get("paired")},
+           "decision": "pending Alex (promote or not)", "league_id": league_id}
+    if store.get("experiments", {"experiment_id": row["experiment_id"]}) is None:
+        store.insert("experiments", row)
+    looks = [e for e in store.select_all("experiments", order_by="experiment_id")
+             if (e.get("design") or {}).get("what") == "locked-block evaluation (one look)"
+             and (e.get("design") or {}).get("kind") == kind]
+    return len(looks)
