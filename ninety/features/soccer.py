@@ -6,6 +6,7 @@ history: finished matches of ALL six competitions whose result was known by the 
 """
 from datetime import datetime, timedelta
 from ..models.soccer import regulation
+from ..store.cache import cached_rows
 
 COMPETITIONS = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL",
                 # history-only leagues: rate Champions League clubs from other countries (P10.10)
@@ -21,7 +22,7 @@ def _instant(value):
 def all_observations(store):
     rows = []
     for comp in COMPETITIONS:
-        rows += store.select_all("games", {"league_id": comp}, order_by="observed_at")
+        rows += cached_rows(store, "games", {"league_id": comp})
     return rows
 
 

@@ -5,6 +5,7 @@ observation of each game, and only real results (final, both scores present,
 regular season or playoffs; preseason is excluded because teams rest starters).
 """
 from datetime import datetime
+from ..store.cache import cached_rows
 
 COUNTED_PHASES = ("regular", "postseason")
 
@@ -15,7 +16,7 @@ def _instant(value):
 
 def latest_observations(store, league_id="NBA"):
     latest = {}
-    for row in store.select_all("games", {"league_id": league_id}, order_by="observed_at"):
+    for row in cached_rows(store, "games", {"league_id": league_id}):
         latest[row["game_id"]] = row          # ascending observed_at: the last one wins
     return list(latest.values())
 

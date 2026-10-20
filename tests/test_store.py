@@ -55,6 +55,9 @@ class FakePostgrest:
                 if rule == "is.null":
                     if row.get(column) is not None:
                         return False
+                elif rule.startswith("gt."):
+                    if row.get(column) is None or _instant(row[column]) <= _instant(rule[3:]):
+                        return False
                 elif rule.startswith("in.("):
                     if str(row.get(column)) not in _in_values(rule):
                         return False
@@ -92,6 +95,11 @@ class FakePostgrest:
                     r.update(row)
             return 204, b""
         return 405, b'{"message":"method not allowed"}'
+
+
+def _instant(text):
+    from datetime import datetime
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 def game(**changes):
@@ -205,6 +213,18 @@ class PagingContract:
         got = self.store.select_all("games", order_by="observed_at", page=5)
         self.assertEqual(sorted(r["id"] for r in got), sorted(r["id"] for r in rows))
         self.assertEqual(len(got), 23)
+
+    def test_newer_than_returns_only_later_rows(self):
+        rows = [{**game(), "id": f"n{i}", "game_id": f"espn:nba:game:{i}",
+                 "observed_at": f"2026-10-09T1{i}:00:00+00:00"} for i in range(5)]
+        self.store.insert("games", rows)
+        got = self.store.select_all("games", {"league_id": "NBA"}, order_by="observed_at",
+                                    newer_than=("observed_at", "2026-10-09T08:00:00-04:00"))   # = 12:00 UTC
+        self.assertEqual([r["id"] for r in got], ["n3", "n4"])
+        self.assertEqual(len(self.store.select("games", newer_than=("observed_at", "2026-10-09T13:30:00Z"))), 1)
+        for bad in (("league_id", "x"), ("observed_at", None), ("nope", "2026-10-09T12:00:00Z")):
+            with self.assertRaises(StoreError):
+                self.store.select("games", newer_than=bad)
 
     def test_offset_needs_order(self):
         with self.assertRaises(StoreError):
