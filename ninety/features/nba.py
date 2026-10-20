@@ -10,7 +10,7 @@ Every model gets the same packet, so no model can use different or later data:
 - missing: a plain list of what we don't know (never filled with zeros).
 """
 from datetime import datetime, timedelta
-from ..models.boxsums import team_boxes
+from ..models.boxsums import league_log_rows, team_boxes
 from ..models.games import COUNTED_PHASES
 from ..eastern import to_eastern
 
@@ -152,7 +152,7 @@ def game_packet(store, game, cutoff, observations=None, log_rows=None):
         raise ValueError("cutoff must be before tip-off (BEFORE-slot forecasts only)")
     history = history_as_of(store, cutoff, game["league_id"], observations)
     if log_rows is None:
-        log_rows = store.select_all("player_game_logs", order_by="observed_at")
+        log_rows = league_log_rows(store, game["league_id"])
     packet = {"game_id": game["game_id"], "league_id": game["league_id"], "season": game["season"],
               "phase": game["phase"], "scheduled_at": game["scheduled_at"], "home_id": game["home_id"],
               "away_id": game["away_id"], "neutral_site": game.get("neutral_site"), "cutoff": cutoff.isoformat(),

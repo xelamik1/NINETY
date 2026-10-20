@@ -9,13 +9,23 @@ back to something it knows (points), not pretend the missing stats were 0.
 NEEDED = ("pts", "fga", "fta", "oreb", "tov")
 
 
+def league_log_rows(store, league_id="NBA"):
+    """player_game_logs for one league only, read team by team (uses the team_id index).
+    Never read the whole table: it also holds every soccer line and times out on Supabase."""
+    rows = []
+    for team in store.select_all("teams", {"league_id": league_id}, order_by="team_id"):
+        rows += store.select_all("player_game_logs", {"team_id": team["team_id"]}, order_by="observed_at")
+    rows.sort(key=lambda r: r["observed_at"])
+    return rows
+
+
 def team_boxes(store, league_id="NBA", rows=None, cutoff=None):
     """-> {(game_id, team_id): {"pts", "fga", "fta", "oreb", "tov", "possessions"} or None}
 
     rows: player_game_logs already loaded (reuse for a whole slate); cutoff: ignore lines
     observed after it, so a forecast never sees a box score (or correction) from later."""
     from datetime import datetime
-    rows = rows if rows is not None else store.select_all("player_game_logs", order_by="observed_at")
+    rows = rows if rows is not None else league_log_rows(store, league_id)
     latest = {}
     for row in sorted(rows, key=lambda r: r["observed_at"]):
         if cutoff is not None and datetime.fromisoformat(row["observed_at"].replace("Z", "+00:00")) > cutoff:
