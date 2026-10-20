@@ -93,3 +93,33 @@ def summary(progress, budget):
     done = progress["done"]
     return {"days_total": len(calendar), "days_done": len(done), "games": sum(d["games"] for d in done.values()),
             "requests_used": budget.used, "complete": bool(calendar) and len(done) == len(calendar)}
+
+
+def run_players(store, run, competition, season, root="runtime", max_requests=300, delay=1.0,
+                fetch=providers.fetch_json, sleep=time.sleep, now=None):
+    """Player lines for a competition-season's STORED final matches (run the match backfill first).
+    One summary request per match; progress file remembers finished matches, so it resumes."""
+    from . import boxscore
+    if competition not in SEASONS or season not in SEASONS[competition]:
+        raise ValueError(f"unknown {competition} season {season}")
+    path = progress_path(root, store.backend, season).with_name(f"{competition}-{season}-players.json")
+    progress = load_progress(path)
+    latest = {}
+    for g in store.select_all("games", {"league_id": competition}, order_by="observed_at"):
+        latest[g["game_id"]] = g
+    label = slate.season_label(competition, int(season[:4])) if competition in ("MLS", "ELITESERIEN") else season
+    finals = sorted([g for g in latest.values() if g["season"] == label and g["status"] == "final"],
+                    key=lambda g: g["scheduled_at"])
+    budget = Budget(fetch, max_requests, delay, sleep)
+    cache = {}
+    for game in finals:
+        if game["game_id"] in progress["done"]:
+            continue
+        if budget.left < 1:
+            break
+        outcome = boxscore.pull(store, run, competition, [game], fetch=budget, now=now, cache=cache)
+        if outcome["stored"]:
+            progress["done"][game["game_id"]] = {"games": 1}
+            save_progress(path, progress)
+    done = sum(1 for g in finals if g["game_id"] in progress["done"])
+    return {"matches": len(finals), "done": done, "requests_used": budget.used, "complete": done == len(finals)}

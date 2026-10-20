@@ -509,6 +509,23 @@ def serve_command(ctx, args):
     return "Stopped."
 
 
+@command("backfill-soccer-players", "Store player lines for a soccer competition-season's stored matches (resumable).",
+         [(("--league",), {"required": True, "choices": SOCCER, "help": "competition"}),
+          (("--season",), {"required": True, "help": "2024-25 or 2025-26 (MLS: 2025 or 2026)"}),
+          (("--max-requests",), {"type": int, "default": 300, "help": "ESPN requests this run (1-3000)"}),
+          (("--delay",), {"type": float, "default": 1.0, "help": "seconds between requests (0.5-10)"})])
+def backfill_soccer_players(ctx, args):
+    from .sports.soccer import backfill as soccer_backfill
+    if not 1 <= args.max_requests <= 3000 or not 0.5 <= args.delay <= 10:
+        raise ValueError("--max-requests 1-3000, --delay 0.5-10")
+    r = soccer_backfill.run_players(ctx.store, ctx.run, args.league, args.season,
+                                    max_requests=args.max_requests, delay=args.delay)
+    c = ctx.run.counts
+    return (f"{args.league} {args.season} players: {r['done']}/{r['matches']} matches, "
+            f"{c.get('player_lines_new', 0)} new lines; {r['requests_used']} requests. "
+            + ("COMPLETE." if r["complete"] else "Run again to continue."))
+
+
 def _fmt_metrics(name, m):
     if not m or not m.get("n"):
         return f"  {name:<26} n=0"

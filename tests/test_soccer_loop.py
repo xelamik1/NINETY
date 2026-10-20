@@ -109,7 +109,7 @@ class LoopTest(unittest.TestCase):
         final = dict(self.game, id="final", status="final", home_score=hg, away_score=ag,
                      observed_at=(self.tip + timedelta(hours=3)).isoformat(),
                      raw={"regulation_score": reg if reg is not None else [hg, ag], "extra_time": extra})
-        with mock.patch("ninety.sports.soccer.slate.pull", lambda *a, **k: [final]):
+        with mock.patch("ninety.sports.soccer.slate.pull", lambda *a, **k: [final]),                 mock.patch("ninety.sports.soccer.boxscore.pull", lambda *a, **k: {"stored": 0, "failed": 0}):
             with RunLog(self.store, "settle", {}) as run:
                 _, reviews = settle.settle_soccer(self.store, run, "EPL", "d", now=self.tip + timedelta(hours=4))
         return run, {r["forecast_id"]: r for r in reviews}

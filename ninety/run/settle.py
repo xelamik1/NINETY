@@ -222,6 +222,8 @@ def settle_soccer(store, run, competition, day, now=None, fetch=None):
     now = now or datetime.now(timezone.utc)
     kw = {"fetch": fetch} if fetch else {}
     games = soccer_slate.pull(store, run, competition, day, now=now, standings=False, **kw)
+    from ..sports.soccer import boxscore as soccer_boxscore
+    soccer_boxscore.pull(store, run, competition, games, now=now, **kw)      # player lines for new finals
     reviews = []
     for game in games:
         result = soccer_result_row(game, now.isoformat())
