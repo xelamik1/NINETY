@@ -191,7 +191,7 @@ def champion(store, kind="elo", league_id="NBA"):
 
 TOTALS_GRID = {"rate_lr": (0.03, 0.06, 0.1), "pace_lr": (0.03, 0.06, 0.1, 0.15),
                "carry_over": (0.3, 0.5, 0.7, 0.9), "home_edge": (1.0, 2.5, 4.0, 5.0),
-               "ot_adjust": (False, True), "injury_weight": (0.0, 0.5, 1.0)}
+               "ot_adjust": (False, True), "injury_weight": (0.0, 0.1, 0.2, 0.3, 0.4)}
 
 
 def totals_candidates():
