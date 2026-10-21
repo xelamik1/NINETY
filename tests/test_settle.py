@@ -117,3 +117,25 @@ class SettleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConcurrentResultTest(unittest.TestCase):
+    def test_result_stored_by_another_run_is_fine(self):
+        from ninety.run import settle
+        from ninety.runlog import RunLog
+        from ninety.sports.nba import teams
+        from ninety.store.local import LocalStore
+        store = LocalStore()
+        try:
+            store.upsert("teams", teams.store_rows())
+            game = {"game_id": "espn:nba:game:1", "league_id": "NBA", "status": "final", "home_score": 100,
+                    "away_score": 90, "source": "test", "period": 4}
+            first = settle.result_row(game, "2026-10-21T10:00:00+00:00")
+            second = settle.result_row(game, "2026-10-21T10:00:05+00:00")     # same result, other run's clock
+            with RunLog(store, "settle", {}) as run:
+                settle._insert_result(store, run, first)
+                settle._insert_result(store, run, second)
+            self.assertEqual(run.counts["results_stored_by_other_run"], 1)
+            self.assertEqual(len(store.select("results")), 1)
+        finally:
+            store.close()

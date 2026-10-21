@@ -28,6 +28,7 @@ import hashlib
 import json
 import math
 from ..sports.nba import boxscore, slate
+from ..store.base import StoreError
 
 REVIEWER = "rules-v1"
 VOID = {"postponed", "cancelled"}
@@ -204,6 +205,18 @@ def review_row(forecast, result, game, at_tip, corrected, lines=None):
             "metrics": metrics, "reviewer_version": REVIEWER}
 
 
+def _insert_result(store, run, result):
+    """Insert a result; if another run (e.g. the autopilot catching up) stored the same result a moment
+    earlier, that is fine: same id = same game, status and score (the id is a hash of them)."""
+    try:
+        store.insert("results", result)
+        run.count("results_new", 1)
+    except StoreError:
+        if store.get("results", {"id": result["id"]}) is None:
+            raise
+        run.count("results_stored_by_other_run", 1)
+
+
 def soccer_result_row(game, observed_at):
     """Soccer results use the 90-MINUTE score (markets settle on it); final incl. extra time kept in details.
     A final whose 90-minute score is unknown returns None: graded later, never on the wrong score."""
@@ -242,8 +255,7 @@ def settle_soccer(store, run, competition, day, now=None, fetch=None):
         earlier = store.select("results", {"game_id": game["game_id"]}, limit=50)
         corrected = any(r["revision"] != result["revision"] for r in earlier)
         if not store.get("results", {"id": result["id"]}):
-            store.insert("results", result)
-            run.count("results_new", 1)
+            _insert_result(store, run, result)
         rows = [r for r in (review_row(f, result, game, {}, corrected) for f in forecasts) if r is not None]
         known = store.get_many("reviews", [r["review_id"] for r in rows])
         fresh = [r for r in rows if r["review_id"] not in known]
@@ -282,8 +294,7 @@ def settle(store, run, day, now=None, fetch=None, settings=None, review_client=N
                 run.count("games_unresolved", 1)
             continue
         if not store.get("results", {"id": result["id"]}):
-            store.insert("results", result)
-            run.count("results_new", 1)
+            _insert_result(store, run, result)
         known = store.get_many("reviews", [r["review_id"] for r in rows])
         fresh = [r for r in rows if r["review_id"] not in known]
         if ai_reviews and result["status"] == "final":
