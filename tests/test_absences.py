@@ -47,6 +47,16 @@ class AbsenceTest(unittest.TestCase):
         new = dict(game, season="2026-27")                             # new season: no rotation known yet
         self.assertEqual(ab.absences(history, by_game, {"game": new, "out": {"A": {"star"}}})[("next", "A")]["players"], [])
 
+    def test_season_start_uses_roster_and_own_recent_games(self):
+        history, by_game = season()
+        game = {"game_id": "next", "home_id": "C", "away_id": "B", "season": "2026-27"}   # star moved A -> C
+        out = ab.absences(history, by_game, {"game": game, "out": {"C": {"star", "bench"}},
+                                             "roster": {"C": {"star", "bench"}}})
+        self.assertEqual(out[("next", "C")]["players"], ["star"])                  # regular in his own last games
+        self.assertAlmostEqual(out[("next", "C")]["points_lost"], 30 - 0.35 * 36, places=3)
+        no_roster = ab.absences(history, by_game, {"game": game, "out": {"C": {"star"}}})
+        self.assertEqual(no_roster[("next", "C")]["players"], [])
+
     def test_out_players(self):
         avail = {"A": {"injuries": [{"player_id": "x", "status": "out"}, {"player_id": "y", "status": "questionable"},
                                     {"player_id": "z", "status": "doubtful"}]}}

@@ -41,6 +41,12 @@ class Tracker:
                     counts[pid] = counts.get(pid, 0) + 1
         return {pid for pid, n in counts.items() if n >= ROTATION_MIN_GAMES}
 
+    def regular(self, player_id):
+        """15+ minutes in 3 of his own last 5 played games (any team): used when a team has no
+        sheets yet this season, with its current roster saying who is on it."""
+        games = self.player_recent.get(player_id, [])[-ROTATION_LOOKBACK:]
+        return sum(1 for m, _ in games if m >= ROTATION_MIN_MINUTES) >= ROTATION_MIN_GAMES
+
     def value(self, player_id):
         games = self.player_recent.get(player_id, [])[-RECENT:]
         if not games:
@@ -67,7 +73,9 @@ class Tracker:
 
 def absences(history, by_game, upcoming=None):
     """history: finished games in time order; by_game: {game_id: [player_game_logs rows]}.
-    upcoming: optional {"game": game, "out": {team_id: set(player_ids listed Out/Doubtful)}}.
+    upcoming: optional {"game": game, "out": {team_id: set(player_ids listed Out/Doubtful)},
+              "roster": {team_id: set(player_ids on its current roster)}}. With a roster, a team with no
+              sheets yet this season takes its regulars from the roster (players' own recent games).
     -> {(game_id, team_id): {"points_lost": float, "players": [player_id, ...]}}"""
     tracker, out = Tracker(), {}
     for g in history:
@@ -86,7 +94,12 @@ def absences(history, by_game, upcoming=None):
         game = upcoming["game"]
         for team_id in (game["home_id"], game["away_id"]):
             tracker.new_season(team_id, game.get("season"))
-            missing = sorted(tracker.rotation(team_id) & set(upcoming["out"].get(team_id) or ()))
+            rotation = tracker.rotation(team_id)
+            roster = set((upcoming.get("roster") or {}).get(team_id) or ())
+            if roster:
+                rotation = (rotation & roster) | ({p for p in roster if tracker.regular(p)} if len(
+                    tracker.team_recent.get(team_id, [])) < ROTATION_MIN_GAMES else set())
+            missing = sorted(rotation & set(upcoming["out"].get(team_id) or ()))
             out[(game["game_id"], team_id)] = {"points_lost": round(sum(tracker.value(p) for p in missing), 3),
                                                "players": missing}
     return out

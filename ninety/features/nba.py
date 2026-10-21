@@ -225,7 +225,11 @@ def game_packet(store, game, cutoff, observations=None, log_rows=None, players=N
             packet["missing"].append(f"{side}: no current roster known (props use last team sheets)")
     packet["prop_priors"] = prop_priors(history, by_game)
     # C4: points lost to missing rotation players (past games from box scores, this game from Out/Doubtful)
-    packet["absences"] = missing_players(history, by_game, {"game": game, "out": out_players(packet["availability"])})
+    rosters = {}
+    for pid, t in roster.items():
+        rosters.setdefault(t, set()).add(pid)
+    packet["absences"] = missing_players(history, by_game, {"game": game, "out": out_players(packet["availability"]),
+                                                            "roster": rosters})
     lost = {t: packet["absences"].get((game["game_id"], t)) for t in (game["home_id"], game["away_id"])}
     packet["missing_players"] = {t: v for t, v in lost.items() if v and v["players"]}
     if not history:
