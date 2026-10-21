@@ -118,7 +118,7 @@ def latest_published(store, game_ids):
         for r in store.select_all("forecasts", {"game_id": game_id}, order_by="made_at"):
             if (r["inputs"] or {}).get("role") != "published":
                 continue
-            latest[(r["game_id"], r["market_type"], r["selection"], r["line"])] = r
+            latest[(r["game_id"], r["market_type"], r.get("player_id"), r["selection"], r["line"])] = r
     return list(latest.values())
 
 
@@ -176,17 +176,50 @@ def early_season_games(store, games, as_of):
     return early
 
 
-def value_view(store, games, as_of=None, min_edge=0.03):
-    """-> (most_likely, candidates, passes). Each item: forecast + assessment."""
+def prop_items(forecasts, prop_quotes):
+    """Live Kalshi prop quotes (sports/nba/kalshi_props) x stored prop forecasts -> (forecast-like, quotes)
+    pairs at the QUOTE's line: over = YES, under = NO. The probability comes from the stored pmf."""
+    from ..sports.nba.kalshi_props import prob_over
+    newest = {}
+    for f in forecasts:
+        if f["market_type"].startswith("player_"):
+            newest[(f["game_id"], f["market_type"], f["player_id"])] = f      # made_at order: newest wins
+    out = []
+    for q in prop_quotes or []:
+        f = newest.get((q["game_id"], q["market_type"], q["player_id"]))
+        p = prob_over(f, q["line"]) if f else None
+        if p is None:
+            continue
+        for selection, prob, ask, bid in (("over", p, q["yes_ask"], q["yes_bid"]), ("under", 1 - p, q["no_ask"], q["no_bid"])):
+            item = {**f, "selection": selection, "line": q["line"], "probability": prob}
+            out.append((item, [{"venue": "kalshi", "ask": ask, "bid": bid, "snapshot": None,
+                                "instrument": q["instrument"]}]))
+    return out
+
+
+def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None):
+    """-> (most_likely, candidates, passes). Each item: forecast + assessment.
+    prop_quotes: live Kalshi prop prices (never stored); props are priced at each quoted line."""
     by_id = {g["game_id"]: g for g in games}
     most_likely, candidates, passes = [], [], []
     early = early_season_games(store, games, as_of or datetime.now(timezone.utc))
-    for f in latest_published(store, list(by_id)):
+    published = latest_published(store, list(by_id))
+    price_cache = {}
+    for f, quotes in prop_items(published, prop_quotes):
+        result = assess(f, quotes, min_edge)
+        item = {"forecast": f, **result}
+        (candidates if result["decision"] == "value_candidate" else passes).append(item)
+    for f in published:
+        if prop_quotes is not None and f["market_type"].startswith("player_"):
+            continue                          # priced above at Kalshi's own lines
         game = by_id[f["game_id"]]
         moment = as_of or _instant(f["made_at"])
         if f["game_id"] in early and not any("early season" in m for m in f.get("missing") or []):
             f = {**f, "missing": list(f.get("missing") or []) + ["early season (checked at view time)"]}
-        result = assess(f, quote_for(f, latest_prices(store, f["game_id"], moment), game), min_edge)
+        key = (f["game_id"], moment)
+        if key not in price_cache:                     # one read per game (and moment), not per forecast
+            price_cache[key] = latest_prices(store, f["game_id"], moment)
+        result = assess(f, quote_for(f, price_cache[key], game), min_edge)
         item = {"forecast": f, **result}
         (candidates if result["decision"] == "value_candidate" else passes).append(item)
     most_likely = main_lines(candidates + passes)
@@ -195,7 +228,7 @@ def value_view(store, games, as_of=None, min_edge=0.03):
     best_per_bet = {}
     for item in sorted(candidates, key=lambda i: -i["best"]["edge"]):
         f = item["forecast"]
-        key = (f["game_id"], f["market_type"], f["selection"])
+        key = (f["game_id"], f["market_type"], f.get("player_id"), f["selection"])
         if key in best_per_bet:
             passes.append({**item, "decision": "pass", "reasons": item["reasons"] + ["same_bet_other_line"]})
         else:

@@ -409,8 +409,13 @@ def value_view_command(ctx, args):
                     row = ctx.store.get("teams", {"team_id": g[side]})
                     names[g[side]] = (row.get("abbrev") or row["name"]) if row else g[side]
     else:
+        from .sports.nba import kalshi_props
         games = slate.pull(ctx.store, ctx.run, day, standings=False)
-    likely, picks, passes = value.value_view(ctx.store, games, as_of=datetime.now(timezone.utc), min_edge=args.min_edge)
+        prop_quotes = kalshi_props.quotes(ctx.store, ctx.run, day, games)       # live, never stored
+        player_names = {p["player_id"]: p["name"] for p in ctx.store.select_all(
+            "players", {"league_id": "NBA"}, order_by="player_id")}
+    likely, picks, passes = value.value_view(ctx.store, games, as_of=datetime.now(timezone.utc), min_edge=args.min_edge,
+                                             prop_quotes=None if soccer else prop_quotes)
     by_id = {g["game_id"]: g for g in games}
 
     def label(f):
@@ -422,6 +427,8 @@ def value_view_command(ctx, args):
             return f"{match:<22} {f['market_type']:<6} {sel}{line}"
         match = f"{teams.team(g['away_id']).abbrev}@{teams.team(g['home_id']).abbrev}"
         sel = f["selection"]
+        if f["market_type"].startswith("player_"):
+            sel = f"{player_names.get(f['player_id'], f['player_id'])} {sel}"
         if sel.startswith("nba:team:"):
             team_part, _, direction = sel.partition("|")
             sel = teams.team(team_part).abbrev + (f" {direction}" if direction else "")
