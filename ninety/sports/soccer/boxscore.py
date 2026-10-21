@@ -120,6 +120,43 @@ def parse(summary, game, observed_at):
     return players, logs, problems
 
 
+TEAM_STATS = {"wonCorners": "corners", "totalShots": "shots", "shotsOnTarget": "shots_on_target",
+              "possessionPct": "possession", "foulsCommitted": "fouls", "yellowCards": "yellow_cards",
+              "redCards": "red_cards", "offsides": "offsides"}
+
+
+def team_stats_rows(summary, game, observed_at):
+    """Summary boxscore team statistics -> team_game_stats rows (B12). A stat ESPN doesn't give is left
+    out (unknown), never 0. Same stats again = same id, so re-pulls add nothing."""
+    import hashlib, json
+    rows = []
+    for team in (summary.get("boxscore") or {}).get("teams") or []:
+        team_id = clubs.resolve_espn((team.get("team") or {}).get("id"))
+        if team_id not in (game["home_id"], game["away_id"]):
+            continue
+        stats = {}
+        for s in team.get("statistics") or []:
+            key = TEAM_STATS.get(s.get("name"))
+            value = _num(s.get("displayValue"))
+            if key and value is not None:
+                stats[key] = value
+        if not stats:
+            continue
+        content = {"game_id": game["game_id"], "team_id": team_id, "league_id": game["league_id"], "stats": stats,
+                   "source": SOURCE}
+        digest = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()[:32]
+        rows.append({"id": f"tgs:{digest}", **content, "observed_at": observed_at})
+    return rows
+
+
+def store_team_stats(store, rows):
+    known = store.get_many("team_game_stats", [r["id"] for r in rows])
+    fresh = [r for r in rows if r["id"] not in known]
+    if fresh:
+        store.insert("team_game_stats", fresh)
+    return len(fresh)
+
+
 def store_match(store, players, logs, cache=None):
     from ..nba.boxscore import store_game
     return store_game(store, players, logs, cache)
@@ -142,9 +179,35 @@ def pull(store, run, competition, games, fetch=providers.fetch_json, now=None, c
             outcome["failed"] += 1
             continue
         new, same = store_match(store, players, logs, cache)
+        run.count("team_stats_new", store_team_stats(store, team_stats_rows(response["body"], game, observed_at)))
         outcome["stored"] += 1
         run.count("player_lines_new", new)
         run.count("player_lines_unchanged", same)
         for p in problems[:3]:
             run.error(f"{game['game_id']}: {p}")
+    return outcome
+
+
+def pull_team_stats(store, run, competition, games, fetch=providers.fetch_json, now=None):
+    """Team stats only (corners etc.) for final matches whose player lines are already stored (B12 backfill)."""
+    observed_at = (now or datetime.now(timezone.utc)).isoformat()
+    outcome = {"stored": 0, "failed": 0}
+    for game in [g for g in games if g["status"] == "final"]:
+        response = fetch(slate.summary_url(competition, game["game_id"].rsplit(":", 1)[-1]))
+        if response["status"] != "ok":
+            run.error(f"{game['game_id']}: summary {response['status']} ({response['error_code']})")
+            outcome["failed"] += 1
+            continue
+        try:
+            comp = response["body"]["header"]["competitions"][0]
+            sides = {c["homeAway"]: clubs.resolve_espn(c["team"]["id"]) for c in comp["competitors"]}
+            if sides.get("home") != game["home_id"] or sides.get("away") != game["away_id"]:
+                raise ValueError("summary is a different match")
+            rows = team_stats_rows(response["body"], game, observed_at)
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+            run.error(f"{game['game_id']}: team stats rejected ({exc})")
+            outcome["failed"] += 1
+            continue
+        run.count("team_stats_new", store_team_stats(store, rows))
+        outcome["stored"] += 1
     return outcome

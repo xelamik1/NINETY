@@ -6,9 +6,9 @@ from pathlib import Path
 SCHEMA = (Path(__file__).resolve().parents[1] / "ninety" / "store" / "schema.sql").read_text(encoding="utf-8")
 TABLES = ["leagues", "teams", "players", "games", "team_records", "player_game_logs", "availability",
           "price_snapshots", "results", "model_versions", "ratings", "prompt_versions", "forecasts",
-          "reviews", "lessons", "experiments", "links", "runs", "ai_calls"]
+          "reviews", "lessons", "experiments", "links", "runs", "ai_calls", "team_game_stats"]
 APPEND_ONLY = ["games", "team_records", "player_game_logs", "availability", "price_snapshots", "results",
-               "ratings", "forecasts", "reviews", "ai_calls", "links"]
+               "ratings", "forecasts", "reviews", "ai_calls", "links", "team_game_stats"]
 STATUS_ONLY = ["model_versions", "prompt_versions", "lessons", "experiments", "runs"]
 
 
