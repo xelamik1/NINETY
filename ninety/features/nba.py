@@ -111,11 +111,33 @@ def _stat_value(stats, stat):
     return None if any(v is None for v in parts) else sum(parts)
 
 
-def player_histories(history, by_game, team_id):
-    """-> ({player_id: [ {game_id, minutes, did_not_play, stats{pts..pra}} ... newest last ]}, recent game ids)"""
+ROSTER_FRESH = timedelta(days=21)
+
+
+def roster_as_of(players, cutoff):
+    """{player_id: team_id} = who is on which team at `cutoff`: players rows whose latest observed team
+    (daily roster pull or box score) was seen within ROSTER_FRESH before it. A row last seen AFTER the
+    cutoff tells us nothing about then (no leak); one not seen for weeks = released / unsigned."""
+    out = {}
+    for p in players or []:
+        seen = p.get("last_seen_at")
+        if p.get("last_team_id") and seen and cutoff - ROSTER_FRESH <= _instant(seen) <= cutoff:
+            out[p["player_id"]] = p["last_team_id"]
+    return out
+
+
+def player_histories(history, by_game, team_id, roster=None):
+    """-> ({player_id: [ {game_id, minutes, did_not_play, stats{pts..pra}} ... newest last ]}, recent game ids)
+
+    roster ({player_id: team_id} at the cutoff, see roster_as_of): if it lists this team, its players are
+    exactly the candidates (moved / released players out); one with no rows for this team (trade,
+    signing) uses his own last games for his previous team. Without it: the team's recent sheets."""
     team_games = [g["game_id"] for g in history if team_id in (g["home_id"], g["away_id"])][-RECENT_GAMES:]
     rotation = {r["player_id"] for gid in team_games[-ROTATION_GAMES:] for r in by_game.get(gid, [])
                 if r["team_id"] == team_id}
+    current = {pid for pid, t in (roster or {}).items() if t == team_id}
+    if current:
+        rotation = current            # the team's roster is known: exactly its players (moved/released ones out)
     players = {}
     for gid in team_games:
         rows = {r["player_id"]: r for r in by_game.get(gid, []) if r["team_id"] == team_id}
@@ -123,11 +145,25 @@ def player_histories(history, by_game, team_id):
             r = rows.get(pid)
             if r is None:
                 continue          # not on the team's sheet that night (trade, not signed yet): not a data point
-            minutes = None if r["minutes_seconds"] is None else r["minutes_seconds"] / 60
-            players.setdefault(pid, []).append({
-                "game_id": gid, "did_not_play": bool(r["did_not_play"]), "minutes": minutes,
-                "stats": {stat: _stat_value(r["stats"] or {}, stat) for stat in PROP_STATS}})
+            players.setdefault(pid, []).append(_history_row(gid, r))
+    newcomers = rotation - set(players)
+    if newcomers:
+        own = {}
+        for g in reversed(history):
+            for r in by_game.get(g["game_id"], []):
+                if r["player_id"] in newcomers and len(own.setdefault(r["player_id"], [])) < RECENT_GAMES:
+                    own[r["player_id"]].append(_history_row(g["game_id"], r))
+            if all(len(own.get(pid, [])) >= RECENT_GAMES for pid in newcomers):
+                break
+        for pid, rows in own.items():
+            players[pid] = list(reversed(rows))
     return players, team_games
+
+
+def _history_row(game_id, r):
+    minutes = None if r["minutes_seconds"] is None else r["minutes_seconds"] / 60
+    return {"game_id": game_id, "did_not_play": bool(r["did_not_play"]), "minutes": minutes,
+            "stats": {stat: _stat_value(r["stats"] or {}, stat) for stat in PROP_STATS}}
 
 
 def prop_priors(history, by_game):
@@ -145,9 +181,9 @@ def prop_priors(history, by_game):
     return {stat: (t[0] / t[1] if t[1] else None) for stat, t in totals.items()}
 
 
-def game_packet(store, game, cutoff, observations=None, log_rows=None):
+def game_packet(store, game, cutoff, observations=None, log_rows=None, players=None):
     """-> the packet every model receives for `game` at `cutoff` (aware datetime).
-    observations / log_rows: games and player_game_logs rows loaded once for a whole slate."""
+    observations / log_rows / players: games, player_game_logs and players rows loaded once for a whole slate."""
     if cutoff >= _instant(game["scheduled_at"]):
         raise ValueError("cutoff must be before tip-off (BEFORE-slot forecasts only)")
     history = history_as_of(store, cutoff, game["league_id"], observations)
@@ -172,10 +208,16 @@ def game_packet(store, game, cutoff, observations=None, log_rows=None):
         if packet["rest_days"][team_id] is None:
             packet["missing"].append(f"{side}: no previous game (rest unknown)")
     by_game = _logs_by_game(log_rows, cutoff)
+    if players is None:
+        players = store.select_all("players", {"league_id": game["league_id"]}, order_by="player_id")
+    roster = roster_as_of(players, cutoff)
     packet["players"], packet["team_recent_games"] = {}, {}
     for side in ("home", "away"):
         team_id = game[f"{side}_id"]
-        packet["players"][team_id], packet["team_recent_games"][team_id] = player_histories(history, by_game, team_id)
+        packet["players"][team_id], packet["team_recent_games"][team_id] = player_histories(history, by_game, team_id,
+                                                                                            roster)
+        if not any(t == team_id for t in roster.values()):
+            packet["missing"].append(f"{side}: no current roster known (props use last team sheets)")
     packet["prop_priors"] = prop_priors(history, by_game)
     if not history:
         packet["missing"].append("no finished games known before cutoff")

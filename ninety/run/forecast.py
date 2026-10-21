@@ -95,10 +95,10 @@ def _row(game, packet, chosen, role, horizon, market_type, selection, line, prob
             "cutoff_at": packet["cutoff"], "made_at": now.isoformat(), "scheduled_at": game["scheduled_at"]}
 
 
-def forecast_game(store, game, now, run_id, observations=None, log_rows=None, context=None):
+def forecast_game(store, game, now, run_id, observations=None, log_rows=None, context=None, players=None):
     """-> list of forecast rows for one game (not yet stored). `context` (dict) receives the packet
     and model outputs so the reasoner can explain them."""
-    packet = game_packet(store, game, now, observations=observations, log_rows=log_rows)
+    packet = game_packet(store, game, now, observations=observations, log_rows=log_rows, players=players)
     horizon = horizon_for(_instant(game["scheduled_at"]) - now)
     dist, totals_choice = plugins.predict(store, "totals", packet)
     win, elo_choice = plugins.predict(store, "elo", packet)
@@ -193,6 +193,7 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
     games = slate.pull(store, run, day, now=now, standings=False, **({"fetch": fetch} if fetch else {}))
     observations = cached_rows(store, "games", {"league_id": "NBA"})
     log_rows = league_log_rows(store, "NBA")
+    players = store.select_all("players", {"league_id": "NBA"}, order_by="player_id")
     all_rows, refused = [], []
     for game in games:
         if game["status"] != "scheduled" or now >= _instant(game["scheduled_at"]):
@@ -201,7 +202,7 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
             continue
         context = {}
         try:
-            rows = forecast_game(store, game, now, run.run_id, observations, log_rows, context)
+            rows = forecast_game(store, game, now, run.run_id, observations, log_rows, context, players)
         except ValueError as exc:
             run.error(f"{game['game_id']}: not forecast ({exc})")
             continue
