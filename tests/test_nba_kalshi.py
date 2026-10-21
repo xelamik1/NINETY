@@ -155,10 +155,20 @@ class PullTest(unittest.TestCase):
         self.assertEqual(sum(r["market_type"] == "moneyline" for r in rows), 4)
         self.assertTrue(any("cursor=abc" in u for u in fetch.calls))
 
-    def test_two_snapshots_kept(self):
+    def test_second_snapshot_stores_only_changed_prices(self):
         self.pull(fetcher())
-        self.pull(fetcher(), now=datetime(2026, 10, 10, 18, 0, tzinfo=timezone.utc))
-        self.assertEqual(len(self.store.select("price_snapshots", limit=100)), 32)
+        run, rows = self.pull(fetcher(), now=datetime(2026, 10, 10, 18, 0, tzinfo=timezone.utc))
+        self.assertEqual(len(rows), 16)                                   # all seen ...
+        self.assertEqual(len(self.store.select("price_snapshots", limit=100)), 16)   # ... none changed, none stored
+        self.assertEqual(run.counts["prices_unchanged"], 16)
+        moved = fetcher()
+        original = MARKETS["KXNBATOTAL"][0]["yes_ask_dollars"]
+        MARKETS["KXNBATOTAL"][0]["yes_ask_dollars"] = "0.9100"
+        try:
+            self.pull(moved, now=datetime(2026, 10, 10, 19, 0, tzinfo=timezone.utc))
+        finally:
+            MARKETS["KXNBATOTAL"][0]["yes_ask_dollars"] = original
+        self.assertEqual(len(self.store.select("price_snapshots", limit=100)), 17)   # only the moved one
 
     def test_venue_failure_reported(self):
         run, rows = self.pull(fetcher(status="rate_limited"))

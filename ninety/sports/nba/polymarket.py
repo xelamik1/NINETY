@@ -18,6 +18,7 @@ import json
 from ... import providers
 from ...eastern import to_eastern
 from . import teams
+from ..prices import store_changed
 
 BASE = "https://gateway.polymarket.us/v1/"
 MAX_START_GAP = timedelta(hours=3)
@@ -116,7 +117,7 @@ def pull(store, run, games, fetch=providers.fetch_json, now=None):
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             run.error(f"polymarket {slug}: rejected ({exc})")
     if rows:
-        store.insert("price_snapshots", rows)
+        store_changed(store, run, rows)
     for status in ("matched", "unmatched"):
         n = sum(r["match_status"] == status for r in rows)
         if n:

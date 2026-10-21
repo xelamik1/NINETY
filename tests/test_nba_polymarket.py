@@ -95,7 +95,7 @@ class PullTest(unittest.TestCase):
     def test_stores_snapshot(self):
         fetch = fetcher()
         run, rows = self.pull(fetch)
-        self.assertEqual(run.counts, {"polymarket_matched": 1})
+        self.assertEqual(run.counts["polymarket_matched"], 1)
         self.assertEqual(len(self.store.select("price_snapshots")), 1)
         self.assertTrue(fetch.calls[1].endswith("/markets/aec-nba-lac-tor-2026-10-10/book"))
 
