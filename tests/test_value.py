@@ -13,7 +13,7 @@ GAME = {"game_id": "espn:nba:game:9", "home_id": "nba:team:NYK", "away_id": "nba
 def fc(n, market, selection, prob, line=None, role="published", made=MADE, missing=()):
     return {"forecast_id": f"fc{n}", "game_id": GAME["game_id"], "league_id": "NBA", "horizon": "pregame_t180",
             "market_type": market, "selection": selection, "line": line, "probability": prob,
-            "model_version": "elo-x", "inputs": {"role": role, "model_status": "default"}, "inputs_hash": "h",
+            "model_version": "elo-x", "inputs": {"role": role, "model_status": "champion"}, "inputs_hash": "h",
             "missing": list(missing), "cutoff_at": made.isoformat(), "made_at": made.isoformat(),
             "scheduled_at": TIP.isoformat()}
 
@@ -46,6 +46,16 @@ class EarlySeasonTest(unittest.TestCase):
         prop = {"market_type": "player_points", "probability": 0.60, "missing": early}
         self.assertEqual(value.assess(prop, quote, 0.03)["decision"], "value_candidate")
         self.assertEqual(value.assess(dict(team, missing=[]), quote, 0.03)["decision"], "value_candidate")
+
+
+class UnprovenModelTest(unittest.TestCase):
+    def test_only_champions_give_picks(self):
+        quote = [{"venue": "kalshi", "ask": 0.40, "bid": 0.39, "snapshot": "s", "instrument": "i"}]
+        f = {"market_type": "1x2", "probability": 0.60, "missing": [], "inputs": {"model_status": "challenger"}}
+        r = value.assess(f, quote, 0.03)
+        self.assertEqual((r["decision"], "unproven_model" in r["reasons"]), ("pass", True))
+        self.assertEqual(value.assess(dict(f, inputs={"model_status": "champion"}), quote, 0.03)["decision"],
+                         "value_candidate")
 
 
 class FeeTest(unittest.TestCase):
