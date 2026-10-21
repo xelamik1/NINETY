@@ -574,12 +574,14 @@ def _fmt_metrics(name, m):
 
 
 @command("train", "Fit a model's settings on past games (time-ordered) and save it as a challenger.",
-         [(("--kind",), {"default": "elo", "choices": ["elo", "totals"], "help": "which model"}),
-          (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"})])
+         [(("--kind",), {"default": "elo", "choices": ["elo", "totals", "soccer"], "help": "which model"}),
+          (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league (soccer: all competitions)"})])
 def train_command(ctx, args):
     from .models import trainer
     if args.kind == "totals":
         return _train_totals(ctx)
+    if args.kind == "soccer":
+        return _train_soccer(ctx)
     version_id, r = trainer.run_training(ctx.store, ctx.run)
     b = r["blocks"]
     lines = [f"Trained {args.kind} on {r['games']} games ({r['first_game'][:10]} to {r['last_game'][:10]}); "
@@ -652,17 +654,65 @@ def _train_totals(ctx):
     return "\n".join(lines)
 
 
+def _train_soccer(ctx):
+    from .models import soccer_trainer
+    versions, r = soccer_trainer.run_training(ctx.store, ctx.run)
+    b = r["blocks"]
+
+    def fmt(label, m):
+        if not m.get("n"):
+            return f"  {label:<34} n=0"
+        return (f"  {label:<34} n={m['n']:<5} 1X2 log loss {m['log_loss_1x2']:.4f} (±{m['se']:.4f})  "
+                f"BTTS {m['btts_log_loss']:.4f}  over 2.5 {m['over25_log_loss']:.4f}  goals bias {m['goals_bias']:+.2f}")
+
+    def paired(label, d):
+        if not d.get("n"):
+            return f"  {label}: n=0"
+        return (f"  {label}: difference {d['mean_difference']:+.4f} (±{d['se']:.4f}, n={d['n']}) -> "
+                + {"A better": "this model is better", "B better": "this model is WORSE",
+                   "not distinguishable": "not distinguishable yet"}[d["verdict"]])
+    lines = [f"Trained soccer on {r['games']} matches ({r['grid_size']} settings tried); 90-minute scores.",
+             f"Blocks: warm-up {b['warmup']}, dev {b['dev']}, locked {b['locked']} (never used for choosing), "
+             f"history-only leagues {b['history']} (update ratings, never scored).",
+             f"Chosen settings: {r['params']}",
+             "Lower = better. 1X2 log loss of a coin-flip-between-three is 1.0986.",
+             fmt("dev (chosen on these)", r["dev"]),
+             fmt("LOCKED: this model", r["locked"]),
+             fmt("LOCKED: default settings", r["baselines"]["default_settings_locked"]),
+             fmt("LOCKED: base rates " + "/".join(f"{x:.0%}" for x in r["baselines"]["base_rates"]),
+                 r["baselines"]["base_rates_locked"]),
+             f"  BTTS on locked: happened {r['locked']['btts_rate']:.0%}, predicted {r['locked']['btts_predicted']:.0%}",
+             "Paired on the same locked matches (negative = this model better):",
+             paired("vs default settings", r["paired"]["vs_default_settings"]),
+             paired("vs base rates", r["paired"]["vs_base_rates"]),
+             "Locked by competition:"]
+    for comp, m in r["per_competition_locked"].items():
+        lines.append(fmt(comp, m))
+    lines.append(f"Locked block looked at {r['locked_looks']} time(s) for soccer.")
+    if r["edge_of_grid"]:
+        lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")
+    lines.append(f"Saved {len(versions)} challengers (same settings, one per competition). Alex decides; to promote all:")
+    lines.append(f"  python -m ninety promote --version {','.join(versions)} --approved-by Alex --confirm")
+    return "\n".join(lines)
+
+
 @command("promote","Make a challenger the champion model (needs Alex's explicit approval).",
-         [(("--version",), {"required": True, "help": "model version id"}),
+         [(("--version",), {"required": True, "help": "model version id (several: comma-separated, e.g. all soccer)"}),
           (("--approved-by",), {"required": True, "help": "who approved (e.g. Alex)"}),
           (("--confirm",), {"action": "store_true", "help": "required: confirms the approval is real"})])
 def promote_command(ctx, args):
     from .models import trainer
     if not args.confirm:
         raise ValueError("promotion changes which model makes forecasts; re-run with --confirm once Alex approves")
-    retired = trainer.promote(ctx.store, args.version, args.approved_by)
+    versions = [v.strip() for v in args.version.split(",") if v.strip()]
+    for version in versions:                       # check all first: never half-promote a set
+        if ctx.store.get("model_versions", {"version_id": version}) is None:
+            raise ValueError(f"no model version {version}")
+    retired = []
+    for version in versions:
+        retired += trainer.promote(ctx.store, version, args.approved_by)
     ctx.run.count("retired", len(retired))
-    return f"OK: {args.version} is now champion (approved by {args.approved_by})." + (
+    return f"OK: {', '.join(versions)} now champion (approved by {args.approved_by})." + (
         f" Retired: {', '.join(retired)}." if retired else "")
 
 
@@ -676,7 +726,9 @@ def models_command(ctx, args):
     out = []
     for r in rows:
         locked = (r.get("metrics") or {}).get("locked") or {}
-        if locked.get("n"):
+        if locked.get("n") and "log_loss_1x2" in locked:
+            score = f"locked 1X2 log loss {locked['log_loss_1x2']:.4f} n={locked['n']} (all competitions)"
+        elif locked.get("n"):
             score = f"locked log loss {locked['log_loss']:.4f} n={locked['n']}"
         elif (locked.get("total") or {}).get("n"):
             score = (f"locked total CRPS {locked['total']['crps']:.2f}, margin CRPS {locked['margin']['crps']:.2f} "
