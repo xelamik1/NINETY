@@ -37,9 +37,13 @@ class SoccerParams:
     league_lr: float = 0.02
     home_edge: float = 0.20        # log scale: ~22% more goals at home
     carry_over: float = 0.7
+    strength_scale: float = 1.0    # C8b: x (attack - defence + league gap); < 1 pulls extreme expectations in
 
     def as_dict(self):
-        return asdict(self)
+        d = asdict(self)
+        if d["strength_scale"] == 1.0:
+            del d["strength_scale"]       # keeps pre-C8b version ids (and frozen forecast ids) unchanged
+        return d
 
     def version_id(self):
         digest = hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:10]
@@ -83,8 +87,9 @@ def replay(games, params=SoccerParams(), no_update=frozenset()):
         cross = lh != la or lh is None
         s_h = strength.get(lh, UNKNOWN_LEAGUE) if cross else 0.0
         s_a = strength.get(la, UNKNOWN_LEAGUE) if cross else 0.0
-        lam_h = math.exp(b + edge + att.get(h, 0.0) - dfn.get(a, 0.0) + s_h - s_a)
-        lam_a = math.exp(b + att.get(a, 0.0) - dfn.get(h, 0.0) + s_a - s_h)
+        k = params.strength_scale
+        lam_h = math.exp(b + edge + k * (att.get(h, 0.0) - dfn.get(a, 0.0) + s_h - s_a))
+        lam_a = math.exp(b + k * (att.get(a, 0.0) - dfn.get(h, 0.0) + s_a - s_h))
         score = regulation(g)
         out.append({"game_id": g["game_id"], "home_exp": lam_h, "away_exp": lam_a, "score": score})
         if score is None or g.get("status") != "final" or g["game_id"] in no_update:
