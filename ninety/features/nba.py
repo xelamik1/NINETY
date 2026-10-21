@@ -10,6 +10,7 @@ Every model gets the same packet, so no model can use different or later data:
 - missing: a plain list of what we don't know (never filled with zeros).
 """
 from datetime import datetime, timedelta
+from ..models.absences import absences as missing_players, out_players
 from ..models.boxsums import league_log_rows, team_boxes
 from ..models.games import COUNTED_PHASES
 from ..eastern import to_eastern
@@ -223,6 +224,10 @@ def game_packet(store, game, cutoff, observations=None, log_rows=None, players=N
         if not any(t == team_id for t in roster.values()):
             packet["missing"].append(f"{side}: no current roster known (props use last team sheets)")
     packet["prop_priors"] = prop_priors(history, by_game)
+    # C4: points lost to missing rotation players (past games from box scores, this game from Out/Doubtful)
+    packet["absences"] = missing_players(history, by_game, {"game": game, "out": out_players(packet["availability"])})
+    lost = {t: packet["absences"].get((game["game_id"], t)) for t in (game["home_id"], game["away_id"])}
+    packet["missing_players"] = {t: v for t, v in lost.items() if v and v["players"]}
     if not history:
         packet["missing"].append("no finished games known before cutoff")
     return packet

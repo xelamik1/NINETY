@@ -647,6 +647,15 @@ def _train_totals(ctx):
     lines.append("Paired on the same locked games (CRPS in points; negative = this model better):")
     lines.append(_paired("totals vs baseline", r["paired"]["total_crps_vs_baseline"]))
     lines.append(_paired("margins vs baseline", r["paired"]["margin_crps_vs_baseline"]))
+    vc = r.get("vs_champion") or {}
+    if vc:
+        lines.append(f"vs current champion {vc.get('version_id', '?')} on the same locked games:")
+        lines.append(row("LOCKED total: champion", vc["locked"]["total"]))
+        lines.append(row("LOCKED margin: champion", vc["locked"]["margin"]))
+        lines.append(_paired("totals vs champion", vc["total"]))
+        lines.append(_paired("margins vs champion", vc["margin"]))
+    lines.append(f"Games with a known missing rotation player: {r.get('absences_known', 0)} team-games "
+                 f"(injury_weight chosen: {r['params'].get('injury_weight', 0)}).")
     lines.append(f"Locked block looked at {r.get('locked_looks', '?')} time(s) for totals.")
     if r.get("edge_of_grid"):
         lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")

@@ -53,5 +53,20 @@ class AbsenceTest(unittest.TestCase):
         self.assertEqual(ab.out_players(avail), {"A": {"x", "z"}})
 
 
+class TotalsWithAbsencesTest(unittest.TestCase):
+    def test_weight_lowers_expectation_and_zero_is_old_model(self):
+        from ninety.models import totals
+        games = [{"game_id": f"t{i}", "scheduled_at": f"2026-01-{i + 1:02d}T00:00:00+00:00", "season": "2025-26",
+                  "home_id": "A", "away_id": "B", "home_score": 110, "away_score": 105} for i in range(5)]
+        lost = {("t4", "A"): {"points_lost": 10.0, "players": ["star"]}}
+        plain = totals.replay(games, {}, totals.TotalsParams())
+        zero = totals.replay(games, {}, totals.TotalsParams(), absences=lost)
+        self.assertEqual(plain, zero)
+        weighted = totals.replay(games, {}, totals.TotalsParams(injury_weight=1.0), absences=lost)
+        self.assertAlmostEqual(plain[4]["exp_home"] - weighted[4]["exp_home"], 10.0, places=6)
+        self.assertEqual(plain[4]["exp_away"], weighted[4]["exp_away"])
+        self.assertEqual(plain[3], weighted[3])                       # earlier games untouched
+
+
 if __name__ == "__main__":
     unittest.main()
