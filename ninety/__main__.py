@@ -381,7 +381,7 @@ def run_slate_command(ctx, args):
 
 
 @command("value-view", "Most likely outcomes vs value against today's prices (after fees). Zero picks is fine.",
-         [(("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league"}),
+         [(("--league",), {"default": "NBA", "choices": ["NBA"] + SOCCER, "help": "league"}),
           (("--date",), {"default": None, "help": "YYYY-MM-DD (default: today, US Eastern)"}),
           (("--min-edge",), {"type": float, "default": 0.03, "help": "minimum edge after fees (0-0.5)"}),
           (("--top",), {"type": int, "default": 10, "help": "rows per list"})])
@@ -397,12 +397,29 @@ def value_view_command(ctx, args):
         raise ValueError("--date must be YYYY-MM-DD") from None
     if not 0 <= args.min_edge <= 0.5:
         raise ValueError("--min-edge must be 0-0.5")
-    games = slate.pull(ctx.store, ctx.run, day, standings=False)
+    soccer = args.league != "NBA"
+    if soccer:
+        from .sports.soccer import slate as soccer_slate
+        games = soccer_slate.pull(ctx.store, ctx.run, args.league, day, standings=False)
+        names = {t["team_id"]: t.get("abbrev") or t["name"] for t in ctx.store.select_all(
+            "teams", {"league_id": args.league}, order_by="team_id")}
+        for g in games:                       # Champions League clubs belong to their domestic league
+            for side in ("home_id", "away_id"):
+                if g[side] not in names:
+                    row = ctx.store.get("teams", {"team_id": g[side]})
+                    names[g[side]] = (row.get("abbrev") or row["name"]) if row else g[side]
+    else:
+        games = slate.pull(ctx.store, ctx.run, day, standings=False)
     likely, picks, passes = value.value_view(ctx.store, games, as_of=datetime.now(timezone.utc), min_edge=args.min_edge)
     by_id = {g["game_id"]: g for g in games}
 
     def label(f):
         g = by_id[f["game_id"]]
+        if soccer:
+            match = f"{names[g['home_id']]} v {names[g['away_id']]}"
+            sel = names.get(f["selection"], f["selection"])
+            line = "" if f["line"] is None else f" {f['line']:+g}" if f["market_type"] == "spread" else f" {f['line']:g}"
+            return f"{match:<22} {f['market_type']:<6} {sel}{line}"
         match = f"{teams.team(g['away_id']).abbrev}@{teams.team(g['home_id']).abbrev}"
         sel = f["selection"]
         if sel.startswith("nba:team:"):
@@ -410,7 +427,8 @@ def value_view_command(ctx, args):
             sel = teams.team(team_part).abbrev + (f" {direction}" if direction else "")
         line = "" if f["line"] is None else f" {f['line']:+g}" if f["market_type"] == "spread" else f" {f['line']:g}"
         return f"{match:<9} {f['market_type']:<9} {sel}{line}"
-    out = [f"NBA {day} — MOST LIKELY (published model, trivial >95% hidden):"]
+    out = [f"{args.league} {day} — MOST LIKELY (published model, trivial >95% hidden)"
+           + (", 90 minutes:" if soccer else ":")]
     for item in likely[:args.top]:
         out.append(f"  {label(item['forecast']):<34} {item['forecast']['probability']:.1%}")
     unproven = value.unproven_markets(likely + picks + passes)
@@ -430,6 +448,8 @@ def value_view_command(ctx, args):
         for r in item["reasons"] or ["pass"]:
             reasons[r] = reasons.get(r, 0) + 1
     out.append("Passed: " + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
+    if soccer:
+        out.append("Soccer model = baseline Poisson on default settings (unproven); low_data clubs never get a pick.")
     out.append("Research only — not betting advice. Kalshi fee = 0.07·P·(1−P) rounded up (assumption; verify per series).")
     return "\n".join(out)
 

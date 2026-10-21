@@ -85,6 +85,8 @@ def assess(forecast, quotes, min_edge):
         reasons.append("starters_unconfirmed")
     if any("few matches known" in m for m in forecast.get("missing") or []):
         reasons.append("low_data")            # a club the model barely knows: never a value pick
+    if (forecast.get("inputs") or {}).get("model_status") not in (None, "champion"):
+        reasons.append("unproven_model")      # never trained + approved by Alex: numbers shown, never a pick
     if not forecast["market_type"].startswith("player_") and any("early season" in m for m in forecast.get("missing") or []):
         reasons.append("early_season")        # team ratings still last season's (rosters changed): never a value pick
     usable = [q for q in quotes if q["ask"] is not None]
@@ -104,7 +106,7 @@ def assess(forecast, quotes, min_edge):
         reasons.append("edge_below_threshold")
     if not best["fee_known"]:
         reasons.append("fee_unknown")
-    blocking = {"wide_spread", "edge_below_threshold", "low_data", "early_season"}
+    blocking = {"wide_spread", "edge_below_threshold", "low_data", "early_season", "unproven_model"}
     decision = "value_candidate" if not (blocking & set(reasons)) else "pass"
     return {"decision": decision, "reasons": reasons, "best": best}
 
@@ -126,12 +128,12 @@ def main_lines(items):
     groups = {}
     for item in items:
         f = item["forecast"]
-        if f["market_type"] not in ("moneyline", "total", "spread"):
-            continue                 # props have their own sorted list
+        if f["market_type"] not in ("moneyline", "1x2", "btts", "total", "spread"):
+            continue                 # props / team totals: not in the 'most likely' list
         groups.setdefault((f["game_id"], f["market_type"]), []).append(item)
     out = []
     for (_, market), group in groups.items():
-        if market == "moneyline":
+        if market in ("moneyline", "1x2", "btts"):
             pick = max(group, key=lambda i: i["forecast"]["probability"])
         else:
             by_line = {}
