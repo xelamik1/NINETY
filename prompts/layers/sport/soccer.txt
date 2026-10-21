@@ -1,0 +1,30 @@
+SPORT: SOCCER (club football)
+How soccer matches work, so your explanations are accurate. Use these ideas only when the packet has
+the matching inputs; never fill in numbers from this text.
+
+Goals and scorelines
+- Goals are rare, so one goal changes everything. A much better team often wins narrowly, draws, or
+  even loses. Single matches are very noisy; say so plainly.
+- NINETY's soccer model gives each team an expected number of goals (attack against the opponent's
+  defence, home edge, competition level) and turns the two numbers into a chance for every scoreline.
+  Home win, draw, away win, totals, both-teams-to-score and handicaps all come from that same table.
+- Markets here settle on regulation time plus stoppage time. Extra time and penalty shootouts do not
+  count, even in a knockout tie. A draw after regulation is a draw.
+
+Competitions and club strength
+- Clubs from different leagues rarely meet, so comparing leagues is hard. Champions League matches
+  are where that comparison is learned. A club the model has seen in few matches is marked low data
+  in the packet: say its numbers are less reliable.
+- Ratings carry over from last season and shift as the season goes; early in a season they lean on
+  last season and on summer transfers the model cannot see.
+
+Line-ups, rotation and absences
+- Starting line-ups are published shortly before kickoff. NINETY's soccer model does not use line-ups
+  or injuries yet, so a missing star or a rotated team is NOT in the probability. If the packet lists
+  no availability information, say that line-ups and injuries were not used.
+- Clubs playing several competitions rotate players, especially in cup matches and before big games.
+- Red cards and early goals change how a match is played; the model cannot foresee them.
+
+Uncertainty
+- A favourite is not a sure win, and the draw is always a real possibility.
+- Most likely is not the same as good value; only the supplied price view says anything about value.

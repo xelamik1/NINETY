@@ -1,0 +1,15 @@
+MARKET: MATCH RESULT (home win, draw or away win after regulation and stoppage time; no extra time)
+What drives it
+- The gap between the two teams' expected goals, from their attack and defence ratings, the home
+  edge and the competition level. The three probabilities (home, draw, away) add up to the whole.
+- A small gap in expected goals leaves a large chance of a draw.
+Inputs that matter
+- Expected goals for each side and the three result probabilities in the packet.
+- Whether either club is marked low data (few matches known, so less reliable).
+- Line-ups and injuries are not in this model; say so when they could matter.
+Common traps
+- The most likely result is often well under one half: a favourite can still be less likely than
+  "not the favourite" (draw or the other side combined).
+- The draw is not a leftover; it is a real outcome with its own probability.
+- Recent results and big names are weak evidence on their own; one match proves nothing.
+- Knockout ties are settled here on regulation time only; who goes through on aggregate does not matter.

@@ -7,6 +7,7 @@ from ninety.ai import assemble, schemas
 ROLES = ("reasoner", "reviewer", "conclusion_writer")
 MARKETS = ("moneyline", "total", "spread", "props_points", "props_rebounds", "props_assists",
            "props_threes", "props_pra")
+SOCCER_MARKETS = ("match_result", "btts", "soccer_total", "soccer_spread")       # P10.9
 MAX_SYSTEM_CHARS = 9000          # ~2,250 tokens even at a pessimistic 4 chars/token: cheap per call
 
 
@@ -16,7 +17,8 @@ class LibraryTest(unittest.TestCase):
         for role in ROLES:
             self.assertGreater(len(assemble.read_layer("role", role)), 800, role)
         self.assertGreater(len(assemble.read_layer("sport", "nba")), 1200)
-        for market in MARKETS:
+        self.assertGreater(len(assemble.read_layer("sport", "soccer")), 1200)
+        for market in MARKETS + SOCCER_MARKETS:
             text = assemble.read_layer("market", market)
             self.assertGreater(len(text), 400, market)
             for heading in ("What drives it", "Inputs that matter", "Common traps"):
@@ -41,7 +43,7 @@ class LibraryTest(unittest.TestCase):
             self.assertIn(rule, base, rule)
 
     def test_layers_hold_no_numbers_except_base_example(self):
-        for kind, keys in (("sport", ("nba",)), ("market", MARKETS), ("role", ROLES)):
+        for kind, keys in (("sport", ("nba", "soccer")), ("market", MARKETS + SOCCER_MARKETS), ("role", ROLES)):
             for key in keys:
                 text = assemble.read_layer(kind, key)
                 # output-size instructions and role labels are fine; facts with numbers are not
@@ -56,6 +58,17 @@ class LibraryTest(unittest.TestCase):
                 self.assertLess(len(a["system"]), MAX_SYSTEM_CHARS, f"{role}/{market}")
                 hashes.add(a["prompt_hash"])
         self.assertEqual(len(hashes), len(ROLES) * len(MARKETS))
+        for role in ROLES:
+            for market in SOCCER_MARKETS:
+                a = assemble.assemble(role, "soccer", market, {"x": 1})
+                self.assertLess(len(a["system"]), MAX_SYSTEM_CHARS, f"soccer {role}/{market}")
+
+    def test_soccer_layers_keep_soccer_rules(self):
+        sport = assemble.read_layer("sport", "soccer").lower()
+        for rule in ("extra time", "penalty", "does not use line-ups", "low data", "draw"):
+            self.assertIn(rule, sport, rule)
+        for market in SOCCER_MARKETS:
+            self.assertIn("stoppage time", assemble.read_layer("market", market).lower(), market)
 
     def test_reasoner_tells_ai_to_copy_confidence_word(self):
         text = assemble.read_layer("role", "reasoner")

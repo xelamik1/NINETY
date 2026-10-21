@@ -1,0 +1,12 @@
+MARKET: HANDICAP (a team's goal margin plus its handicap must be above zero; regulation and stoppage time)
+What drives it
+- The gap between the two teams' expected goals, read off the same scoreline table as the match
+  result and totals, so these markets cannot contradict each other.
+Inputs that matter
+- Each side's expected goals, the handicap line, and the gap between expected margin and handicap
+  in the packet. Low-data clubs are less reliable.
+Common traps
+- Winning is not covering: a favourite that must win by two often wins by one.
+- Margins in soccer are small and lumpy; a single late goal decides most handicaps.
+- Line-ups, injuries and rotation are not in this model; a rotated favourite can win by less.
+- Extra time does not count, even in a knockout tie.
