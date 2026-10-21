@@ -37,7 +37,8 @@ class SoccerParams:
     league_lr: float = 0.02
     home_edge: float = 0.20        # log scale: ~22% more goals at home
     carry_over: float = 0.7
-    strength_scale: float = 1.0    # C8b: x (attack - defence + league gap); < 1 pulls extreme expectations in
+    strength_scale: float = 1.0    # C8b: forecast uses k x (attack - defence + league gap); learning uses the
+                                   # full gap, so k < 1 pulls extreme forecasts in without slowing the ratings
 
     def as_dict(self):
         d = asdict(self)
@@ -87,11 +88,13 @@ def replay(games, params=SoccerParams(), no_update=frozenset()):
         cross = lh != la or lh is None
         s_h = strength.get(lh, UNKNOWN_LEAGUE) if cross else 0.0
         s_a = strength.get(la, UNKNOWN_LEAGUE) if cross else 0.0
-        k = params.strength_scale
-        lam_h = math.exp(b + edge + k * (att.get(h, 0.0) - dfn.get(a, 0.0) + s_h - s_a))
-        lam_a = math.exp(b + k * (att.get(a, 0.0) - dfn.get(h, 0.0) + s_a - s_h))
+        gap_h = att.get(h, 0.0) - dfn.get(a, 0.0) + s_h - s_a
+        gap_a = att.get(a, 0.0) - dfn.get(h, 0.0) + s_a - s_h
+        lam_h, lam_a = math.exp(b + edge + gap_h), math.exp(b + gap_a)       # what the ratings learn from
+        k = params.strength_scale                                              # C8b: shrink only the FORECAST
+        out_h, out_a = math.exp(b + edge + k * gap_h), math.exp(b + k * gap_a)
         score = regulation(g)
-        out.append({"game_id": g["game_id"], "home_exp": lam_h, "away_exp": lam_a, "score": score})
+        out.append({"game_id": g["game_id"], "home_exp": out_h, "away_exp": out_a, "score": score})
         if score is None or g.get("status") != "final" or g["game_id"] in no_update:
             continue
         gh, ga = score

@@ -729,6 +729,11 @@ def _train_soccer(ctx):
              "Locked by competition:"]
     for comp, m in r["per_competition_locked"].items():
         lines.append(fmt(comp, m))
+    lines.append(f"Chosen on exact-score log loss. LOCKED exact-score log loss: this model {r['score_loss']['chosen']:.4f}, "
+                 f"default {r['score_loss']['default']:.4f} (lower = better)")
+    lines.append(f"Expected goals per team on locked matches (predicted -> actual); max {r['max_xg_locked']}:")
+    for c in r["xg_calibration_locked"]:
+        lines.append(f"    {c['band']:<8} n={c['n']:<5} {c['predicted']:.2f} -> {c['actual']:.2f}")
     lines.append(f"Locked block looked at {r['locked_looks']} time(s) for soccer.")
     if r["edge_of_grid"]:
         lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")

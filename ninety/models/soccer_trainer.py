@@ -20,8 +20,8 @@ from .soccer import SoccerParams, outcome_probs, regulation, replay
 SCORED = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
 WARMUP_SHARE, LOCKED_SHARE = 0.15, 0.20
 MIN_SCORED = 300
-GRID = {"lr": (0.03, 0.04, 0.05), "home_edge": (0.15, 0.2, 0.25), "carry_over": (0.8, 0.9, 1.0),
-        "league_lr": (0.0, 0.01), "base_lr": (0.02, 0.03, 0.05)}   # C1b: around the C8a choice, past its edges
+GRID = {"lr": (0.03, 0.04, 0.05), "home_edge": (0.2, 0.25, 0.3), "carry_over": (0.7, 0.85, 1.0),
+        "league_lr": (0.0, 0.01), "base_lr": (0.02, 0.03), "strength_scale": (0.6, 0.7, 0.8, 0.9, 1.0)}   # C8b
 EPS = 1e-12
 
 
@@ -79,6 +79,15 @@ def _scored(predictions, labels, keep):
     return out
 
 
+def score_loss(p):
+    """-log P(exact 90-minute score) under two independent Poissons: one number that covers every
+    soccer market (1X2, totals, BTTS, spreads). Chooses settings since C8b."""
+    h, a = p["score"]
+    def nll(lam, k):
+        return lam - k * math.log(max(lam, EPS)) + math.lgamma(k + 1)
+    return nll(p["home_exp"], h) + nll(p["away_exp"], a)
+
+
 def _losses(rows):
     return [-math.log(max(r["p"][r["outcome"]], EPS)) for r in rows]
 
@@ -96,6 +105,20 @@ def _summary(rows):
             "goals_bias": round(sum(r["expected"] - r["goals"] for r in rows) / n, 3),
             "btts_rate": round(sum(r["btts"][1] for r in rows) / n, 4),
             "btts_predicted": round(sum(r["btts"][0] for r in rows) / n, 4)}
+
+
+def xg_calibration(predictions, labels, keep):
+    """Per team: expected goals band -> mean predicted vs mean actual (is the model too extreme?)."""
+    bands = {}
+    for p in predictions:
+        if p["score"] is None or not keep(labels.get(p["game_id"], "")):
+            continue
+        for exp, got in ((p["home_exp"], p["score"][0]), (p["away_exp"], p["score"][1])):
+            band = min(int(exp * 2) / 2, 3.0)
+            bands.setdefault(band, []).append((exp, got))
+    return [{"band": f"{b:.1f}+" if b == 3.0 else f"{b:.1f}-{b + 0.5:.1f}", "n": len(v),
+             "predicted": round(sum(e for e, _ in v) / len(v), 2), "actual": round(sum(g for _, g in v) / len(v), 2)}
+            for b, v in sorted(bands.items())]
 
 
 def candidates():
@@ -122,13 +145,15 @@ def train(games, grid=None):
     scored = []
     for params in grid:
         predictions = replay(games, params, no_update=locked_ids)      # choosing: locked results unseen
-        dev = _scored(predictions, labels, dev_keep)
-        scored.append({"params": params, "dev_loss": sum(_losses(dev)) / len(dev)})
+        dev = [score_loss(p) for p in predictions if p["score"] is not None and dev_keep(labels.get(p["game_id"], ""))]
+        scored.append({"params": params, "dev_loss": sum(dev) / len(dev)})
     best = min(scored, key=lambda s: (s["dev_loss"], json.dumps(s["params"].as_dict(), sort_keys=True)))["params"]
 
     # Reporting: normal replay (every result updates, as in real use) for chosen and default settings.
-    chosen_rows = _scored(replay(games, best), labels, lambda label: True)
-    default_rows = _scored(replay(games, SoccerParams()), labels, lambda label: True)
+    chosen_predictions = replay(games, best)
+    chosen_rows = _scored(chosen_predictions, labels, lambda label: True)
+    default_predictions = replay(games, SoccerParams())
+    default_rows = _scored(default_predictions, labels, lambda label: True)
     by = lambda rows, keep: [r for r in rows if keep(labels[r["game_id"]])]
     dev_rows = by(chosen_rows, dev_keep)
     base = [sum(r["outcome"] == k for r in dev_rows) / len(dev_rows) for k in range(3)]   # dev home/draw/away rates
@@ -142,6 +167,11 @@ def train(games, grid=None):
             per_competition[comp] = _summary(rows)
     return {
         "params": best.as_dict(), "grid_size": len(grid),
+        "objective": "exact-score log loss on dev (C8b; covers 1X2, totals, BTTS)",
+        "score_loss": {k: round(sum(score_loss(p) for p in preds if p["score"] is not None
+                                    and labels.get(p["game_id"]) == "locked")
+                                / max(1, sum(1 for p in preds if p["score"] is not None and labels.get(p["game_id"]) == "locked")), 4)
+                       for k, preds in (("chosen", chosen_predictions), ("default", default_predictions))},
         "blocks": {k: sum(1 for v in labels.values() if (v.startswith("dev:") if k == "dev" else v == k))
                    for k in ("warmup", "dev", "locked", "history")},
         "dev": _summary(dev_rows),
@@ -152,7 +182,10 @@ def train(games, grid=None):
         "paired": {"vs_default_settings": metrics.paired_difference(_losses(locked_chosen), _losses(locked_default)),
                    "vs_base_rates": metrics.paired_difference(_losses(locked_chosen), _losses(baseline_rows))},
         "per_competition_locked": per_competition,
-        "edge_of_grid": [k for k, values in GRID.items() if full_grid and best.as_dict()[k] in (min(values), max(values))],
+        "xg_calibration_locked": xg_calibration(chosen_predictions, labels, locked_keep),
+        "max_xg_locked": round(max(max(p["home_exp"], p["away_exp"]) for p in chosen_predictions
+                                   if labels.get(p["game_id"]) == "locked"), 2),
+        "edge_of_grid": [k for k, values in GRID.items() if full_grid and getattr(best, k) in (min(values), max(values))],
         "data_hash": data_hash(games), "games": len(games),
         "trained_through": max(r for r in (g["scheduled_at"] for g in games if dev_keep(labels[g["game_id"]]))),
     }
