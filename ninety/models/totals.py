@@ -33,6 +33,8 @@ class TotalsParams:
     league_lr: float = 0.01     # how fast the league averages drift
     carry_over: float = 0.7     # share of last season's team differences kept
     home_edge: float = 1.5      # points per 100 possessions, split +/- between the sides
+    ot_adjust: bool = False     # C2: scale overtime games' possessions to 48 minutes before updating pace
+                                # (off by default so versions trained before C2 behave exactly as before)
 
     def as_dict(self):
         return asdict(self)
@@ -87,7 +89,11 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset()):
         off[a] = off.get(a, 0.0) + params.rate_lr * err_a
         deff[h] = deff.get(h, 0.0) + params.rate_lr * err_a
         if with_box:
-            err_p = actual_poss - poss
+            pace_poss = actual_poss
+            if params.ot_adjust:
+                minutes = 48 + 5 * max(0, (g.get("period") or 4) - 4)       # each overtime adds 5 minutes
+                pace_poss = actual_poss * 48 / minutes
+            err_p = pace_poss - poss
             pace[h] = pace.get(h, 0.0) + params.pace_lr * err_p / 2
             pace[a] = pace.get(a, 0.0) + params.pace_lr * err_p / 2
             league_pace += params.league_lr * err_p
