@@ -679,8 +679,9 @@ def _train_soccer(ctx):
              fmt("dev (chosen on these)", r["dev"]),
              fmt("LOCKED: this model", r["locked"]),
              fmt("LOCKED: default settings", r["baselines"]["default_settings_locked"]),
-             fmt("LOCKED: base rates " + "/".join(f"{x:.0%}" for x in r["baselines"]["base_rates"]),
-                 r["baselines"]["base_rates_locked"]),
+             f"  {'LOCKED: base rates ' + '/'.join(f'{x:.0%}' for x in r['baselines']['base_rates']):<34} "
+             f"n={r['baselines']['base_rates_locked']['n']:<5} 1X2 log loss "
+             f"{r['baselines']['base_rates_locked']['log_loss_1x2']:.4f} (1X2 only)",
              f"  BTTS on locked: happened {r['locked']['btts_rate']:.0%}, predicted {r['locked']['btts_predicted']:.0%}",
              "Paired on the same locked matches (negative = this model better):",
              paired("vs default settings", r["paired"]["vs_default_settings"]),
