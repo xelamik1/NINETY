@@ -35,6 +35,19 @@ class UnprovenTest(unittest.TestCase):
         self.assertEqual(value.unproven_markets(items[:2]), [])
 
 
+class EarlySeasonTest(unittest.TestCase):
+    def test_team_markets_blocked_props_not(self):
+        quote = [{"venue": "kalshi", "ask": 0.40, "bid": 0.39, "snapshot": "s", "instrument": "i"}]
+        early = ["home: early season (2 games this season; team rating mostly last season's)"]
+        team = {"market_type": "moneyline", "probability": 0.60, "missing": early}
+        r = value.assess(team, quote, 0.03)
+        self.assertEqual(r["decision"], "pass")
+        self.assertIn("early_season", r["reasons"])
+        prop = {"market_type": "player_points", "probability": 0.60, "missing": early}
+        self.assertEqual(value.assess(prop, quote, 0.03)["decision"], "value_candidate")
+        self.assertEqual(value.assess(dict(team, missing=[]), quote, 0.03)["decision"], "value_candidate")
+
+
 class FeeTest(unittest.TestCase):
     def test_kalshi_fee(self):
         self.assertAlmostEqual(value.kalshi_fee(0.50), 0.02)    # 0.07*0.25 = 0.0175 -> 2 cents

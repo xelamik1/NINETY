@@ -17,7 +17,7 @@ Fees:
   (Kalshi's published general formula; ASSUMPTION to re-check per series).
 - Polymarket US: fee not known here -> edge shown before fees and flagged.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 import math
 
 KALSHI_RATE = 0.07
@@ -85,6 +85,8 @@ def assess(forecast, quotes, min_edge):
         reasons.append("starters_unconfirmed")
     if any("few matches known" in m for m in forecast.get("missing") or []):
         reasons.append("low_data")            # a club the model barely knows: never a value pick
+    if not forecast["market_type"].startswith("player_") and any("early season" in m for m in forecast.get("missing") or []):
+        reasons.append("early_season")        # team ratings still last season's (rosters changed): never a value pick
     usable = [q for q in quotes if q["ask"] is not None]
     if not quotes:
         return {"decision": "pass", "reasons": ["no_price"] + reasons}
@@ -102,7 +104,7 @@ def assess(forecast, quotes, min_edge):
         reasons.append("edge_below_threshold")
     if not best["fee_known"]:
         reasons.append("fee_unknown")
-    blocking = {"wide_spread", "edge_below_threshold", "low_data"}
+    blocking = {"wide_spread", "edge_below_threshold", "low_data", "early_season"}
     decision = "value_candidate" if not (blocking & set(reasons)) else "pass"
     return {"decision": decision, "reasons": reasons, "best": best}
 
@@ -151,13 +153,37 @@ def unproven_markets(items):
                    for i in items if i["forecast"]["inputs"].get("model_status") != "champion"})
 
 
+def early_season_games(store, games, as_of):
+    """{game_id} where a team has fewer than EARLY_SEASON_GAMES finished games this season before `as_of`.
+    Checked at view time too, so forecasts frozen before the flag existed are covered (C4a)."""
+    from ..features.nba import EARLY_SEASON_GAMES
+    from ..store.cache import cached_rows
+    leagues = {g["league_id"] for g in games if g.get("league_id") == "NBA"}
+    if not leagues:
+        return set()
+    latest = {}
+    for row in cached_rows(store, "games", {"league_id": "NBA"}):
+        latest[row["game_id"]] = row
+    early = set()
+    for g in games:
+        for team_id in (g["home_id"], g["away_id"]):
+            played = sum(1 for x in latest.values() if x["status"] == "final" and x.get("season") == g.get("season")
+                         and team_id in (x["home_id"], x["away_id"]) and _instant(x["scheduled_at"]) < as_of)
+            if played < EARLY_SEASON_GAMES:
+                early.add(g["game_id"])
+    return early
+
+
 def value_view(store, games, as_of=None, min_edge=0.03):
     """-> (most_likely, candidates, passes). Each item: forecast + assessment."""
     by_id = {g["game_id"]: g for g in games}
     most_likely, candidates, passes = [], [], []
+    early = early_season_games(store, games, as_of or datetime.now(timezone.utc))
     for f in latest_published(store, list(by_id)):
         game = by_id[f["game_id"]]
         moment = as_of or _instant(f["made_at"])
+        if f["game_id"] in early and not any("early season" in m for m in f.get("missing") or []):
+            f = {**f, "missing": list(f.get("missing") or []) + ["early season (checked at view time)"]}
         result = assess(f, quote_for(f, latest_prices(store, f["game_id"], moment), game), min_edge)
         item = {"forecast": f, **result}
         (candidates if result["decision"] == "value_candidate" else passes).append(item)

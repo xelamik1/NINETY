@@ -88,6 +88,7 @@ def _rest_days(history, team_id, game):
 
 
 PROP_STATS = {"pts": ("pts",), "reb": ("reb",), "ast": ("ast",), "fg3m": ("fg3m",), "pra": ("pts", "reb", "ast")}
+EARLY_SEASON_GAMES = 10   # until each team has this many games, team ratings mostly reflect last season (C4a)
 RECENT_GAMES = 10          # a player's history = his rows in his team's last N games known by the cutoff
 ROTATION_GAMES = 5         # players who appeared for the team in its last N games are candidates
 
@@ -205,6 +206,9 @@ def game_packet(store, game, cutoff, observations=None, log_rows=None, players=N
             packet["missing"].append(f"{side}: starters unknown")
         elif info["starters_kind"] == "projected":
             packet["missing"].append(f"{side}: starters projected, not confirmed")
+        played = sum(1 for g in history if g.get("season") == game["season"] and team_id in (g["home_id"], g["away_id"]))
+        if played < EARLY_SEASON_GAMES:
+            packet["missing"].append(f"{side}: early season ({played} games this season; team rating mostly last season's)")
         if packet["rest_days"][team_id] is None:
             packet["missing"].append(f"{side}: no previous game (rest unknown)")
     by_game = _logs_by_game(log_rows, cutoff)
