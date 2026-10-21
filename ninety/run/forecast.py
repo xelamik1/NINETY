@@ -85,14 +85,37 @@ def standard_lines(dist):
     return totals, spreads
 
 
+def context_of(packet):
+    """C11b: the availability snapshot a forecast saw, stored ONCE per game per content (forecast_contexts).
+    The id hashes only what matters (who is listed with which status, starters and their kind), not the
+    snapshot clock, so a new injury pull with the same news doesn't create new forecast rows."""
+    stable = {team: {"injuries": sorted((i["player_id"], i["status"]) for i in (info or {}).get("injuries", [])),
+                     "starters": sorted((info or {}).get("starters") or []), "starters_kind": (info or {}).get("starters_kind"),
+                     # "no report yet" and "report lists nobody" are different (missing is not zero)
+                     "injury_report_seen": bool((info or {}).get("injury_snapshot_at")),
+                     "official_report_seen": bool((info or {}).get("official_report_at"))}
+              for team, info in sorted(packet["availability"].items())}
+    return "ctx:" + _hash(stable)[:24], stable
+
+
 def compact_inputs(packet, chosen, role):
     history = packet["history"]
+    context_id, stable = context_of(packet)
     return {"role": role, "model_version": chosen["version_id"], "model_status": chosen["status"],
             "cutoff": packet["cutoff"], "history_games": len(history),
             "history_last_game": history[-1]["game_id"] if history else None,
             "history_fingerprint": _hash([(g["game_id"], g["home_score"], g["away_score"]) for g in history])[:16],
-            "availability": packet["availability"], "rest_days": packet["rest_days"],
-            "neutral_site": packet.get("neutral_site")}
+            "context_id": context_id, "starters_seen": {t: v["starters"] for t, v in stable.items()},
+            "rest_days": packet["rest_days"], "neutral_site": packet.get("neutral_site")}
+
+
+def store_context(store, game, packet):
+    """Insert the game's availability snapshot once (same content = same id = nothing new)."""
+    context_id, _ = context_of(packet)
+    if store.get("forecast_contexts", {"context_id": context_id}) is None:
+        store.insert("forecast_contexts", {"context_id": context_id, "game_id": game["game_id"],
+                                           "body": packet["availability"]})
+    return context_id
 
 
 def _row(game, packet, chosen, role, horizon, market_type, selection, line, probability, push, distribution,
@@ -100,7 +123,8 @@ def _row(game, packet, chosen, role, horizon, market_type, selection, line, prob
     inputs = compact_inputs(packet, chosen, role)
     # The fingerprint covers WHAT the model saw, not WHEN: the clock alone must not create new rows.
     inputs_hash = _hash({k: v for k, v in inputs.items() if k != "cutoff"})
-    key = [game["game_id"], market_type, selection, line, chosen["version_id"], horizon, inputs_hash]
+    # C11b: no horizon in the key: a re-run stores a new row only when WHAT the model saw changed
+    key = [game["game_id"], market_type, selection, line, chosen["version_id"], inputs_hash]
     return {"forecast_id": "fc:" + _hash(key)[:32], "run_id": run_id, "game_id": game["game_id"],
             "league_id": game["league_id"], "horizon": horizon, "market_type": market_type, "selection": selection,
             "player_id": None, "line": line, "probability": round(min(max(probability, 0.0), 1.0), 6),
@@ -248,6 +272,8 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
                 item["forecast"].update(reason.explain(store, run, settings, item["forecast"], game,
                                                        context["dist"], context["win"], context["packet"], now,
                                                        client=ai_client))
+        if fresh:
+            store_context(store, game, context["packet"])          # the availability those rows saw, once
         new = sum(store.insert("forecasts", fresh[i:i + 400]) for i in range(0, len(fresh), 400))
         run.count("forecasts_new", new)
         run.count("forecasts_unchanged", len(rows) - new)

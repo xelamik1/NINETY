@@ -58,13 +58,25 @@ class RunSlateTest(unittest.TestCase):
         self.assertGreater(run.counts["forecasts_new"], 0)
         self.assertEqual(len(self.stored()), before + run.counts["forecasts_new"])   # nothing replaced
 
+    def test_same_inputs_later_horizon_adds_nothing_and_context_stored_once(self):
+        run1, rows1, _ = self.run_at(TIP - timedelta(hours=9))
+        run2, rows2, _ = self.run_at(TIP - timedelta(minutes=50))          # new horizon, same information
+        self.assertGreater(run1.counts["forecasts_new"], 0)
+        self.assertEqual(run2.counts.get("forecasts_new", 0), 0)
+        contexts = self.store.select("forecast_contexts", limit=10)
+        self.assertEqual(len(contexts), 1)
+        r = rows1[0]
+        self.assertNotIn("availability", r["inputs"])
+        self.assertEqual(r["inputs"]["context_id"], contexts[0]["context_id"])
+        self.assertIn(UPCOMING["home_id"], r["inputs"]["starters_seen"])
+
     def test_horizon_buckets(self):
         self.assertEqual(forecast.horizon_for(timedelta(minutes=10)), "pregame_t15")
         self.assertEqual(forecast.horizon_for(timedelta(minutes=60)), "pregame_t60")
         self.assertEqual(forecast.horizon_for(timedelta(hours=3)), "pregame_t180")
         self.assertEqual(forecast.horizon_for(timedelta(hours=9)), "pregame_early")
         _, rows, _ = self.run_at(TIP - timedelta(minutes=50))
-        self.assertEqual({r["horizon"] for r in rows}, {"pregame_t60"})
+        self.assertEqual({r["horizon"] for r in rows}, {"pregame_t60"})          # horizon still recorded per row
 
     def test_started_game_refused(self):
         self.games = [dict(UPCOMING, status="live")]

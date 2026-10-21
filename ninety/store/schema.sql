@@ -154,6 +154,15 @@ create table if not exists public.team_game_stats (
 create index if not exists tgs_game on public.team_game_stats (game_id);
 create index if not exists tgs_league_created on public.team_game_stats (league_id, created_at);
 
+-- The availability snapshot (injuries, starters) a forecast saw, stored once per game per content (C11b).
+create table if not exists public.forecast_contexts (
+  context_id text primary key,             -- ctx:<hash of who is listed with which status + starters>
+  game_id text not null,
+  body jsonb not null,                     -- the packet's availability as seen at the cutoff
+  created_at timestamptz not null default now()
+);
+create index if not exists contexts_game on public.forecast_contexts (game_id);
+
 create table if not exists public.availability (
   id text primary key,
   league_id text not null references public.leagues(league_id),
@@ -409,7 +418,7 @@ declare t text;
 begin
   foreach t in array array['games','team_records','player_game_logs','availability',
                            'price_snapshots','results','ratings','forecasts','reviews',
-                           'ai_calls','links','team_game_stats'] loop
+                           'ai_calls','links','team_game_stats','forecast_contexts'] loop
     execute format('create or replace trigger %I_append_only before update or delete on public.%I
                     for each row execute function public.forbid_change()', t, t);
   end loop;
@@ -438,7 +447,7 @@ begin
   foreach t in array array['leagues','teams','players','games','team_records','player_game_logs',
                            'availability','price_snapshots','results','model_versions','ratings',
                            'prompt_versions','forecasts','reviews','lessons','experiments','links',
-                           'runs','ai_calls','team_game_stats'] loop
+                           'runs','ai_calls','team_game_stats','forecast_contexts'] loop
     execute format('alter table public.%I enable row level security', t);
   end loop;
 end $$;
