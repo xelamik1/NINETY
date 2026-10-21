@@ -51,13 +51,13 @@ class KalshiPropsTest(unittest.TestCase):
              "selection": "over", "line": 12.5, "probability": 0.5, "missing": [],
              "inputs": {"model_status": "champion", "p_play": 0.9, "role": "published"},
              "distribution": {"start": 10, "probs": [0.25, 0.25, 0.25, 0.25]}}            # 10..13 equally likely
-        self.assertAlmostEqual(kalshi_props.prob_over(f, 11.5), 0.5 * 0.9)
+        self.assertAlmostEqual(kalshi_props.prob_over(f, 11.5), 0.5)      # DNP settles at fair price: p_play not applied
         quote = {"game_id": GAME["game_id"], "market_type": "player_points", "player_id": "espn:nba:player:1",
                  "line": 11.5, "instrument": "T", "yes_ask": 0.30, "yes_bid": 0.28, "no_ask": 0.72, "no_bid": 0.70}
         items = value.prop_items([f], [quote])
         over, under = items[0][0], items[1][0]
-        self.assertAlmostEqual(over["probability"], 0.45)
-        self.assertAlmostEqual(under["probability"], 0.55)
+        self.assertAlmostEqual(over["probability"], 0.5)
+        self.assertAlmostEqual(under["probability"], 0.5)
         self.assertEqual((over["line"], items[0][1][0]["ask"], items[1][1][0]["ask"]), (11.5, 0.30, 0.72))
         r = value.assess(over, items[0][1], 0.03)
         self.assertEqual(r["decision"], "value_candidate")                # 0.45 - 0.30 - fee 0.02

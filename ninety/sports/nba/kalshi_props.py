@@ -78,13 +78,13 @@ def quotes(store, run, day, games, fetch=fetch_json):
 
 
 def prob_over(forecast, line):
-    """P(count > line) from a stored prop forecast, times p_play (a player who doesn't play = NO,
-    the conservative reading until Kalshi's DNP rule is checked). None if the pmf is missing."""
+    """P(count > line | he plays) from a stored prop forecast. Kalshi's rules (checked 2026-10-21):
+    "If a player is inactive, or active but never takes the court, the market settles to a fair price",
+    so a DNP is not a loss and the pmf's "if he plays" probability is the right one. None if no pmf."""
     d = forecast.get("distribution") or {}
     if "probs" not in d:
         return None
     start, probs = d["start"], d["probs"]
     over = sum(p for i, p in enumerate(probs) if start + i > line)
     total = sum(probs) or 1.0
-    p_play = (forecast.get("inputs") or {}).get("p_play")
-    return (over / total) * (p_play if isinstance(p_play, (int, float)) else 1.0)
+    return over / total
