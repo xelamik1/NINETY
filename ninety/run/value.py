@@ -143,6 +143,12 @@ def main_lines(items):
     return out
 
 
+def unproven_markets(items):
+    """Market groups whose published model has no approved champion (default recipe) -> sorted names."""
+    return sorted({"player props" if i["forecast"]["market_type"].startswith("player_") else i["forecast"]["market_type"]
+                   for i in items if i["forecast"]["inputs"].get("model_status") != "champion"})
+
+
 def value_view(store, games, as_of=None, min_edge=0.03):
     """-> (most_likely, candidates, passes). Each item: forecast + assessment."""
     by_id = {g["game_id"]: g for g in games}

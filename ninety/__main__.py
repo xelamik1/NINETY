@@ -393,11 +393,11 @@ def value_view_command(ctx, args):
     out = [f"NBA {day} — MOST LIKELY (published model, trivial >95% hidden):"]
     for item in likely[:args.top]:
         out.append(f"  {label(item['forecast']):<34} {item['forecast']['probability']:.1%}")
-    statuses = {i["forecast"]["inputs"].get("model_status") for i in likely + picks + passes}
+    unproven = value.unproven_markets(likely + picks + passes)
     out.append(f"VALUE vs price now (edge = model − ask − fee ≥ {args.min_edge:.0%}):")
-    if statuses & {"default", None} or "champion" not in statuses:
-        out.append("  ⚠ The published model is an unproven default recipe (no champion yet). Edges below show where it")
-        out.append("    DISAGREES with the market, not proven value. Treat as research until a champion beats the market (C1/C3).")
+    if unproven:
+        out.append(f"  ⚠ No champion yet for: {', '.join(unproven)} (default recipe, never trained/approved).")
+    out.append("  Edges show where the model DISAGREES with the market; no model has beaten the market on live games yet.")
     if not picks:
         out.append("  none — no forecast clears the bar. That is a valid answer.")
     for item in picks[:args.top]:

@@ -26,6 +26,15 @@ def price(n, venue, market, selection, yes_bid, yes_ask, line=None, observed=MAD
             "no_ask": None if yes_bid is None else round(1 - yes_bid, 4), "observed_at": observed.isoformat()}
 
 
+class UnprovenTest(unittest.TestCase):
+    def test_names_only_markets_without_champion(self):
+        item = lambda m, st: {"forecast": {"market_type": m, "inputs": {"model_status": st}}}
+        items = [item("moneyline", "champion"), item("total", "champion"), item("player_points", "challenger"),
+                 item("player_pra", None), item("spread", "champion")]
+        self.assertEqual(value.unproven_markets(items), ["player props"])
+        self.assertEqual(value.unproven_markets(items[:2]), [])
+
+
 class FeeTest(unittest.TestCase):
     def test_kalshi_fee(self):
         self.assertAlmostEqual(value.kalshi_fee(0.50), 0.02)    # 0.07*0.25 = 0.0175 -> 2 cents
