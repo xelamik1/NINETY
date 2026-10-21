@@ -354,7 +354,8 @@ def run_slate_command(ctx, args):
         raise ValueError("--date must be YYYY-MM-DD") from None
     if args.league in SOCCER:
         from .run import forecast_soccer
-        games, rows, refused = forecast_soccer.run_slate(ctx.store, ctx.run, args.league, day)
+        games, rows, refused = forecast_soccer.run_slate(ctx.store, ctx.run, args.league, day, settings=ctx.settings,
+                                                         explain=not getattr(args, "no_explain", False))
         c = ctx.run.counts
         names = {t["team_id"]: t["name"] for t in ctx.store.get_many(
             "teams", sorted({g[k] for g in games for k in ("home_id", "away_id")})).values()} if games else {}

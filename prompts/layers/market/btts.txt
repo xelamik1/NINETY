@@ -1,0 +1,11 @@
+MARKET: BOTH TEAMS TO SCORE (yes = each side scores at least once in regulation and stoppage time)
+What drives it
+- Each team's own expected goals. Both teams need to score, so the weaker attack matters most: one
+  side with low expected goals pulls "yes" down even if the other side scores freely.
+Inputs that matter
+- Expected goals for each side and the both-teams-to-score probability in the packet.
+- Low-data clubs (less reliable expected goals); line-ups and injuries are not in this model.
+Common traps
+- A high expected total does not guarantee both teams score: one side can score all the goals.
+- A lopsided match can still end with a consolation goal; a tight, cagey match can end goalless.
+- Early red cards, penalties and late goals swing this market; one match proves nothing.

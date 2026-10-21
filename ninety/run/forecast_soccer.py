@@ -36,12 +36,14 @@ def kalshi_lines(store, game):
     return totals, spreads
 
 
-def forecast_game(store, game, now, run_id, observations=None):
+def forecast_game(store, game, now, run_id, observations=None, context=None):
     packet = game_packet(store, game, now, observations)
     chosen = plugins.resolve(store, "soccer_poisson", game["league_id"])
     ensure_registered(store, chosen, game["league_id"])
     dist = chosen["plugin"].predict(packet, chosen["params"], chosen["version_id"])
     grid = SoccerGrid(dist.home_mean, dist.away_mean)
+    if context is not None:
+        context.update({"grid": grid, "home_mean": dist.home_mean, "away_mean": dist.away_mean})
     horizon = horizon_for(_instant(game["scheduled_at"]) - now)
     inputs = {"role": "published", "model_version": chosen["version_id"], "model_status": chosen["status"],
               "cutoff": packet["cutoff"], "history_games": len(packet["history"]),
@@ -81,7 +83,9 @@ def forecast_game(store, game, now, run_id, observations=None):
     return rows
 
 
-def run_slate(store, run, competition, day, now=None, fetch=None):
+def run_slate(store, run, competition, day, now=None, fetch=None, settings=None, explain=True, ai_client=None):
+    """explain: new main-line rows (most likely result, main total, BTTS) get a validated AI explanation
+    (or the template) frozen with them (P10.9)."""
     now = now or datetime.now(timezone.utc)
     kw = {"fetch": fetch} if fetch else {}
     games = slate.pull(store, run, competition, day, now=now, standings=False, **kw)
@@ -92,9 +96,17 @@ def run_slate(store, run, competition, day, now=None, fetch=None):
             refused.append(game)
             run.count("not_pregame", 1)
             continue
-        rows = forecast_game(store, game, now, run.run_id, observations)
+        context = {}
+        rows = forecast_game(store, game, now, run.run_id, observations, context)
         known = store.get_many("forecasts", [r["forecast_id"] for r in rows])
         fresh = [r for r in rows if r["forecast_id"] not in known]
+        if explain and fresh:
+            from . import reason_soccer, value
+            names = {t["team_id"]: t["name"] for t in store.get_many("teams", [game["home_id"], game["away_id"]]).values()}
+            for item in value.main_lines([{"forecast": r} for r in fresh]):
+                item["forecast"].update(reason_soccer.explain(store, run, settings, item["forecast"], game, context["grid"],
+                                                              context["home_mean"], context["away_mean"], names, now,
+                                                              client=ai_client))
         new = store.insert("forecasts", fresh) if fresh else 0
         run.count("forecasts_new", new)
         run.count("forecasts_unchanged", len(rows) - new)

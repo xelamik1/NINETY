@@ -1,0 +1,14 @@
+MARKET: MATCH TOTAL GOALS (combined goals of both teams in regulation and stoppage time; over / under a line)
+What drives it
+- The sum of the two teams' expected goals. Goals are counted whole, so a line ending in a half can
+  never push; a whole-number line can push (exact tie with the line).
+Inputs that matter
+- Expected total goals, each side's expected goals, the line and the gap between expected total and
+  line, all in the packet.
+- Low-data clubs (less reliable); line-ups, injuries and rotation are not in this model.
+Common traps
+- Goal counts are lumpy: the chance of going over drops quickly once the line is above the expected total.
+- A few recent high-scoring matches do not make a high-scoring team; finishing runs regress.
+- Game state changes scoring: a team that falls behind attacks more, an early red card changes
+  everything. One match proves nothing.
+- Extra time does not count, even in a knockout tie.

@@ -90,7 +90,7 @@ def default_actions(settings):
             games = soccer_slate.pull(store, run, comp, day, now=now, standings=False)
             if games:
                 soccer_kalshi.pull(store, run, comp, day, games, now=now)
-                forecast_soccer.run_slate(store, run, comp, day, now=now)
+                forecast_soccer.run_slate(store, run, comp, day, now=now, settings=settings)
 
     def lineup_poll(store, run, day, now, state):
         lineups.poll(store, run, day, state, now=now, cutoff=PROJECT_INSIDE,
