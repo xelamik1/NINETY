@@ -61,8 +61,9 @@ def _instant(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def replay(games, params=SoccerParams()):
-    """-> per-match expectations (home_exp, away_exp), recorded before each match updates anything."""
+def replay(games, params=SoccerParams(), no_update=frozenset()):
+    """-> per-match expectations (home_exp, away_exp), recorded before each match updates anything.
+    no_update: game_ids that are predicted but never learned from (the trainer's locked block)."""
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
     att, dfn, season_of, base = {}, {}, {}, {}
     league_of, strength = {}, dict(LEAGUE_STRENGTH_PRIOR)
@@ -86,7 +87,7 @@ def replay(games, params=SoccerParams()):
         lam_a = math.exp(b + att.get(a, 0.0) - dfn.get(h, 0.0) + s_a - s_h)
         score = regulation(g)
         out.append({"game_id": g["game_id"], "home_exp": lam_h, "away_exp": lam_a, "score": score})
-        if score is None or g.get("status") != "final":
+        if score is None or g.get("status") != "final" or g["game_id"] in no_update:
             continue
         gh, ga = score
         att[h] = att.get(h, 0.0) + params.lr * (gh - lam_h)
@@ -106,6 +107,23 @@ def _poisson(lam, n):
     for k in range(1, n + 1):
         p.append(p[-1] * lam / k)
     return p
+
+
+def outcome_probs(home_exp, away_exp, max_goals=10):
+    """Fast (home win, draw, away win, both score, over 2.5) from two Poisson means; same normalisation
+    as SoccerGrid (goals 0..max_goals), without building every cell. Used by the trainer."""
+    ph, pa = _poisson(home_exp, max_goals), _poisson(away_exp, max_goals)
+    norm = sum(ph) * sum(pa)
+    cum_a = []
+    running = 0.0
+    for p in pa:
+        running += p
+        cum_a.append(running)
+    home = sum(ph[i] * cum_a[i - 1] for i in range(1, max_goals + 1))
+    draw = sum(ph[i] * pa[i] for i in range(max_goals + 1))
+    btts = (sum(ph) - ph[0]) * (sum(pa) - pa[0])
+    under = sum(ph[i] * pa[j] for i in range(3) for j in range(3 - i))       # total 0, 1 or 2
+    return home / norm, draw / norm, 1 - (home + draw) / norm, btts / norm, 1 - under / norm
 
 
 class SoccerGrid:
