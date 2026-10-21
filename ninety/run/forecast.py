@@ -54,6 +54,7 @@ def ensure_registered(store, chosen, league_id="NBA"):
 
 
 TEAM_TOTAL_LINES = 5
+MAIN_LINES = 7
 
 
 def market_lines(store, game):
@@ -65,6 +66,15 @@ def market_lines(store, game):
     team_totals = sorted({(r["selection"].split("|")[0], r["line"]) for r in rows
                           if r["market_type"] == "team_total" and r["line"] is not None and "|" in r["selection"]})
     return {"total": totals, "spread": spreads, "team_total": team_totals}
+
+
+def nearest_lines(lines, dist, game, keep=None):
+    """Keep the `keep` total lines nearest the expected total and spread lines nearest the expected margin.
+    Spread (team, X) = "team wins by more than X": home needs margin > X, away needs margin < -X."""
+    keep = keep or MAIN_LINES
+    distance = lambda tl: abs(tl[1] - dist.margin) if tl[0] == game["home_id"] else abs(tl[1] + dist.margin)
+    return {**lines, "total": sorted(sorted(lines["total"], key=lambda l: (abs(l - dist.total), l))[:keep]),
+            "spread": sorted(sorted(lines["spread"], key=lambda tl: (distance(tl), tl))[:keep])}
 
 
 def standard_lines(dist):
@@ -126,6 +136,9 @@ def forecast_game(store, game, now, run_id, observations=None, log_rows=None, co
     add(elo_choice, "shadow", horizon, "moneyline", game["away_id"], None, win.away, None, None)
     lines = market_lines(store, game)
     std_totals, std_spreads = standard_lines(dist)
+    # only the Kalshi lines nearest our own centre (C11: Kalshi lists ~29 totals / ~27 spreads a game;
+    # far lines are long shots where a normal grid's tails are least trustworthy anyway)
+    lines = nearest_lines(lines, dist, game)
     for line in lines["total"] or std_totals:
         over, under, push = grid.total(line)
         add(totals_choice, "published", horizon, "total", "over", float(line), over, push, summary)
