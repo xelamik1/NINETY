@@ -92,7 +92,8 @@ def default_actions(settings):
                 forecast_soccer.run_slate(store, run, comp, day, now=now)
 
     def lineup_poll(store, run, day, now, state):
-        lineups.poll(store, run, day, state, now=now, cutoff=PROJECT_INSIDE)
+        lineups.poll(store, run, day, state, now=now, cutoff=PROJECT_INSIDE,
+                     evidence_dir=lineups.EVIDENCE_DIR if store.backend == "supabase" else None)
 
     def reforecast(store, run, day, now):
         availability.pull_injuries(store, run, now=now)

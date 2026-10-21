@@ -14,6 +14,8 @@ anyone listed Out or Doubtful in the latest injury snapshot. It is labelled
 never invent a replacement: if only 4 are left, the projection says "4 of 5".
 """
 from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
 from ... import details, providers
 from . import availability, slate, teams
 
@@ -48,12 +50,37 @@ def _summary_url(game):
     return details.detail_endpoint({"provider_event_id": game["game_id"].rsplit(":", 1)[-1], "league": "NBA"})[1]
 
 
-def check_game(store, run, game, fetch, observed_at):
-    """Fetch one summary; store starters per team if exactly 5 and changed. -> {team_id: 'confirmed'|'partial'|'none'}."""
+EVIDENCE_DIR = Path("runtime/debug/lineups")
+EVIDENCE_WINDOW = timedelta(minutes=30)
+
+
+def keep_evidence(game, body, observed_at, folder, limit=4):
+    """Save the raw pregame summary near tip when starters are missing (2026-10-20: none confirmed on
+    opening night). Lets us see whether ESPN publishes starters pregame at all. Local only, never stored."""
+    folder = Path(folder)
+    gid = game["game_id"].rsplit(":", 1)[-1]
+    if len(list(folder.glob(f"{gid}-*.json"))) >= limit:
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{gid}-{observed_at[:16].replace(':', '')}.json"
+    path.write_text(json.dumps(body), encoding="utf-8")
+    return path
+
+
+def check_game(store, run, game, fetch, observed_at, evidence_dir=None):
+    """Fetch one summary; store starters per team if exactly 5 and changed. -> {team_id: 'confirmed'|'partial'|'none'}.
+    evidence_dir: keep the raw summary there if starters are not all confirmed (see keep_evidence)."""
     response = fetch(_summary_url(game))
     if response["status"] != "ok":
         run.error(f"{game['game_id']}: summary {response['status']} ({response['error_code']})")
         return {}
+    result = _check_body(store, run, game, response, observed_at)
+    if evidence_dir and (not result or any(v != "confirmed" for v in result.values())):
+        keep_evidence(game, response["body"], observed_at, evidence_dir)
+    return result
+
+
+def _check_body(store, run, game, response, observed_at):
     try:
         players, rows = availability.parse_lineup(response["body"], game, observed_at)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -129,8 +156,9 @@ def project(store, run, game, team_id, observed_at):
     return len(rows)
 
 
-def poll(store, run, day, state, fetch=None, now=None, cutoff=DEFAULT_CUTOFF):
-    """One round over the day's games. `state` (dict) persists between rounds. Returns status per game."""
+def poll(store, run, day, state, fetch=None, now=None, cutoff=DEFAULT_CUTOFF, evidence_dir=None):
+    """One round over the day's games. `state` (dict) persists between rounds. Returns status per game.
+    evidence_dir: where to keep raw summaries near tip when starters are missing (None = don't)."""
     fetch = fetch or providers.fetch_json
     now = now or datetime.now(timezone.utc)
     observed_at = now.isoformat()
@@ -149,7 +177,8 @@ def poll(store, run, day, state, fetch=None, now=None, cutoff=DEFAULT_CUTOFF):
             continue
         if now < tip - WATCH_FROM:
             continue
-        for team_id, status in check_game(store, run, game, fetch, observed_at).items():
+        for team_id, status in check_game(store, run, game, fetch, observed_at,
+                                          evidence_dir=evidence_dir if now >= tip - EVIDENCE_WINDOW else None).items():
             team = entry["teams"].setdefault(team_id, {})
             if status == "confirmed" and "confirmed_at" not in team:
                 team["confirmed_at"] = now

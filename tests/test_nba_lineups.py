@@ -94,6 +94,22 @@ class LineupDayTest(unittest.TestCase):
     def starters(self, team, status=lineups.CONFIRMED):
         return lineups.latest_starters(self.store, GAME_ID, f"nba:team:{team}", status)[0]
 
+    def test_evidence_kept_near_tip_only_when_missing(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            def poll(minutes):
+                with RunLog(self.store, "watch-lineups", {}) as run:
+                    lineups.poll(self.store, run, DAY, self.state, fetch=self.espn, evidence_dir=folder,
+                                 now=TIP - timedelta(minutes=minutes))
+            poll(60)                                   # missing, but too early: nothing kept
+            self.assertEqual(list(Path(folder).iterdir()), [])
+            poll(25)                                   # missing near tip: raw summary kept
+            self.assertEqual(len(list(Path(folder).glob("*.json"))), 1)
+            self.espn.summary = pregame()
+            poll(15)                                   # confirmed: nothing more kept
+            self.assertEqual(len(list(Path(folder).glob("*.json"))), 1)
+
     def test_too_early_does_not_fetch_summary(self):
         self.poll(120)
         self.assertEqual(self.espn.summary_calls(), 0)
