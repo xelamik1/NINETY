@@ -1,6 +1,6 @@
 """NBA availability snapshots (roadmap P1.5). Recorded ESPN samples, no network."""
 import copy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import unittest
@@ -96,6 +96,18 @@ class InjuryTest(unittest.TestCase):
         self.assertTrue(ingram["raw"]["team_conflict"])
         self.assertEqual(ingram["raw"]["listed_under"], "nba:team:LAC")
         self.assertTrue(any("Ingram" in e and "TOR" in e for e in run.errors))
+
+    def test_team_conflict_resolved_by_stored_roster(self):
+        first, _ = self.pull()
+        pid = self.by_player("Ingram")["player_id"]
+        row = self.store.get("players", {"player_id": pid})
+        self.store.upsert("players", [{**{k: v for k, v in row.items() if k not in ("created_at", "updated_at")},
+                                       "last_team_id": "nba:team:LAC"}])           # roster says LAC
+        run, _ = self.pull(now=T1 + timedelta(minutes=30))
+        rows = [r for r in self.store.select("availability", {"player_id": pid}, order_by="observed_at", limit=10)]
+        self.assertEqual(rows[-1]["team_id"], "nba:team:LAC")
+        self.assertTrue(rows[-1]["raw"]["team_from_roster"])
+        self.assertFalse(any("Ingram" in e for e in run.errors))
 
     def test_unknown_status_and_missing_player_id(self):
         body = copy.deepcopy(INJURIES)

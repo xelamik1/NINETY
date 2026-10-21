@@ -58,6 +58,15 @@ def recent_runs(ctx, args):
     return "\n".join(lines)
 
 
+@command("load-rosters", "Load current NBA rosters (who plays where now, incl. players with no games yet).", [])
+def load_rosters(ctx, args):
+    from .sports.nba import rosters
+    n = rosters.pull(ctx.store, ctx.run)
+    moves = ctx.run.counts.get("roster_moves", 0)
+    return f"OK: {n} NBA players from 30 rosters; {moves} changed team" + (
+        f"; {len(ctx.run.errors)} problems (see `runs`)" if ctx.run.errors else "")
+
+
 @command("load-teams", "Load a league's teams and their venue codes into the brain (safe to re-run).",
          [(("--league",), {"default": "NBA", "choices": ["NBA", "SOCCER"],
                            "help": "NBA, or SOCCER = all clubs of our six competitions"})])

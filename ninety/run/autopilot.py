@@ -67,7 +67,7 @@ class Lock:
 
 def default_actions(settings):
     """The real jobs. Tests replace these with stand-ins."""
-    from ..sports.nba import availability, injury_report, kalshi, lineups, polymarket, slate
+    from ..sports.nba import availability, injury_report, kalshi, lineups, polymarket, rosters, slate
     from ..sports.soccer import backfill as soccer_backfill, slate as soccer_slate
     from . import forecast, forecast_soccer, settle
 
@@ -106,6 +106,7 @@ def default_actions(settings):
             settle.settle_soccer(store, run, comp, day, now=now)
 
     def catchup(store, run, day, now):
+        rosters.pull(store, run, now=now)            # trades / signings / new players, once a day
         for comp, season in CATCHUP:
             soccer_backfill.run_season(store, run, comp, season, max_requests=40, delay=1.0)
 

@@ -58,8 +58,10 @@ def _timestamp(value):
         return None
 
 
-def parse_injuries(body, observed_at):
-    """Injuries JSON -> (players to make sure exist, availability rows, problems)."""
+def parse_injuries(body, observed_at, roster_teams=None):
+    """Injuries JSON -> (players to make sure exist, availability rows, problems).
+    roster_teams: {player_id: team_id} from our stored rosters; breaks a tie when ESPN's injury
+    group and the athlete's own team disagree (e.g. a traded player). No roster info = team left empty."""
     if not isinstance(body, dict) or not isinstance(body.get("injuries"), list) or not body["injuries"]:
         raise ValueError("injuries schema missing")
     players, rows, problems = [], [], []
@@ -79,6 +81,10 @@ def parse_injuries(body, observed_at):
             own_team = teams.resolve("espn_id", str(own)) if own is not None else group_team
             conflict = own_team != group_team
             team_id = None if conflict else group_team
+            ours = (roster_teams or {}).get(f"espn:nba:player:{espn_id}")
+            by_roster = conflict and ours in (own_team, group_team)
+            if by_roster:
+                team_id, conflict = ours, False            # our roster agrees with one side: use it
             if conflict:
                 other = teams.team(own_team).abbrev if teams.team(own_team) else f"ESPN team {own}"
                 problems.append(f"{athlete.get('displayName')}: listed under {teams.team(group_team).abbrev} "
@@ -99,7 +105,7 @@ def parse_injuries(body, observed_at):
                         "fantasy": (info.get("fantasyStatus") or {}).get("abbreviation"),
                         "body_part": info.get("type"), "injury": info.get("detail"), "side": info.get("side"),
                         "return_date": info.get("returnDate"), "team_conflict": conflict,
-                        "listed_under": group_team},
+                        "listed_under": group_team, "team_from_roster": by_roster},
             }, observed_at))
         rows.append(_row({"league_id": "NBA", "game_id": None, "player_id": None, "team_id": group_team,
                           "status": "team_snapshot", "detail": f"{len(entries)} players listed",
@@ -168,7 +174,9 @@ def pull_injuries(store, run, fetch=providers.fetch_json, now=None):
         run.error(f"injuries {response['status']} ({response['error_code']})")
         return []
     try:
-        players, rows, problems = parse_injuries(response["body"], observed_at)
+        roster_teams = {p["player_id"]: p["last_team_id"]
+                        for p in store.select_all("players", {"league_id": "NBA"}, order_by="player_id")}
+        players, rows, problems = parse_injuries(response["body"], observed_at, roster_teams)
     except (ValueError, TypeError, AttributeError) as exc:
         run.error(f"injuries rejected: {exc}")
         return []
