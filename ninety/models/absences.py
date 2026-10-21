@@ -1,0 +1,99 @@
+"""Missing players -> points a team is expected to lose (roadmap C4 v1).
+
+A player's value = his average points in his last 10 played games minus what a replacement-level
+player would score in the same minutes (REPLACEMENT_PPM per minute), never below zero.
+Offense only in v1: defensive value has no box-score signal we trust yet.
+
+Who is "absent":
+- past games (training and history): a ROTATION player (15+ minutes in 3 of the team's previous 5 games
+  this season) who is not on the sheet or did not play. Known from the box score, which matches the
+  official inactive list published before tip; a late scratch is the small leak we accept here.
+- the upcoming game: rotation players listed Out or Doubtful at the cutoff (never guessed).
+Everything uses only games before the one being predicted. A team whose box score is missing gets
+no entry (missing is not zero). The model decides how much to trust this (injury_weight, fitted).
+"""
+REPLACEMENT_PPM = 0.35        # league average is ~0.47 points per player-minute; bench fill-ins score less
+RECENT = 10
+ROTATION_LOOKBACK, ROTATION_MIN_GAMES, ROTATION_MIN_MINUTES = 5, 3, 15.0
+OUT_STATUSES = ("out", "doubtful")
+
+
+def _minutes(row):
+    return (row.get("minutes_seconds") or 0) / 60
+
+
+def _played(row):
+    return not row.get("did_not_play") and _minutes(row) > 0
+
+
+class Tracker:
+    """Walks games in time order; keeps each team's recent sheets and each player's recent games."""
+
+    def __init__(self):
+        self.team_recent, self.team_season, self.player_recent = {}, {}, {}
+
+    def rotation(self, team_id):
+        recent = self.team_recent.get(team_id, [])[-ROTATION_LOOKBACK:]
+        counts = {}
+        for sheet in recent:
+            for pid, minutes in sheet.items():
+                if minutes >= ROTATION_MIN_MINUTES:
+                    counts[pid] = counts.get(pid, 0) + 1
+        return {pid for pid, n in counts.items() if n >= ROTATION_MIN_GAMES}
+
+    def value(self, player_id):
+        games = self.player_recent.get(player_id, [])[-RECENT:]
+        if not games:
+            return 0.0
+        pts = sum(p for _, p in games) / len(games)
+        minutes = sum(m for m, _ in games) / len(games)
+        return max(0.0, pts - REPLACEMENT_PPM * minutes)
+
+    def new_season(self, team_id, season):
+        if self.team_season.get(team_id) != season:
+            self.team_recent[team_id] = []          # last season's rotation says little about this one
+            self.team_season[team_id] = season
+
+    def learn(self, team_id, rows):
+        sheet = {}
+        for r in rows:
+            if _played(r):
+                sheet[r["player_id"]] = _minutes(r)
+                pts = (r.get("stats") or {}).get("pts")
+                if pts is not None:
+                    self.player_recent.setdefault(r["player_id"], []).append((_minutes(r), pts))
+        self.team_recent.setdefault(team_id, []).append(sheet)
+
+
+def absences(history, by_game, upcoming=None):
+    """history: finished games in time order; by_game: {game_id: [player_game_logs rows]}.
+    upcoming: optional {"game": game, "out": {team_id: set(player_ids listed Out/Doubtful)}}.
+    -> {(game_id, team_id): {"points_lost": float, "players": [player_id, ...]}}"""
+    tracker, out = Tracker(), {}
+    for g in history:
+        rows = by_game.get(g["game_id"]) or []
+        for team_id in (g["home_id"], g["away_id"]):
+            tracker.new_season(team_id, g.get("season"))
+            team_rows = [r for r in rows if r["team_id"] == team_id]
+            if not team_rows:
+                continue                            # no box score: unknown, not "nobody missing"
+            on_sheet = {r["player_id"] for r in team_rows if _played(r)}
+            missing = sorted(tracker.rotation(team_id) - on_sheet)
+            out[(g["game_id"], team_id)] = {"points_lost": round(sum(tracker.value(p) for p in missing), 3),
+                                            "players": missing}
+            tracker.learn(team_id, team_rows)
+    if upcoming:
+        game = upcoming["game"]
+        for team_id in (game["home_id"], game["away_id"]):
+            tracker.new_season(team_id, game.get("season"))
+            missing = sorted(tracker.rotation(team_id) & set(upcoming["out"].get(team_id) or ()))
+            out[(game["game_id"], team_id)] = {"points_lost": round(sum(tracker.value(p) for p in missing), 3),
+                                               "players": missing}
+    return out
+
+
+def out_players(availability):
+    """packet['availability'] -> {team_id: {player_ids listed Out or Doubtful}}."""
+    return {team_id: {i["player_id"] for i in (info or {}).get("injuries", []) if i.get("status") in OUT_STATUSES
+                      and i.get("player_id")}
+            for team_id, info in (availability or {}).items()}

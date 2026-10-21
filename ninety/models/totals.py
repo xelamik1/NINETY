@@ -35,6 +35,8 @@ class TotalsParams:
     home_edge: float = 1.5      # points per 100 possessions, split +/- between the sides
     ot_adjust: bool = False     # C2: scale overtime games' possessions to 48 minutes before updating pace
                                 # (off by default so versions trained before C2 behave exactly as before)
+    injury_weight: float = 0.0  # C4: expected points drop by weight x points lost to missing players
+                                # (0 = ignore absences, exactly the pre-C4 model)
 
     def as_dict(self):
         return asdict(self)
@@ -48,9 +50,11 @@ def _instant(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def replay(games, boxes, params=TotalsParams(), no_update=frozenset()):
+def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=None):
     """games: finished games; boxes: {(game_id, team_id): box or None}. -> per-game expectations.
-    no_update: game_ids predicted but not learned from (locked games while choosing settings)."""
+    no_update: game_ids predicted but not learned from (locked games while choosing settings).
+    absences: {(game_id, team_id): {"points_lost": x}} from models/absences.py (C4); unknown = 0 lost."""
+    absences = absences or {}
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
     off, deff, pace, season_of = {}, {}, {}, {}
     league_rate, league_pace = START_RATE, START_PACE
@@ -67,6 +71,13 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset()):
         poss = league_pace + pace.get(h, 0.0) + pace.get(a, 0.0)
         rate_h = league_rate + off.get(h, 0.0) + deff.get(a, 0.0) + edge
         rate_a = league_rate + off.get(a, 0.0) + deff.get(h, 0.0) - edge
+        if params.injury_weight:
+            # missing players: fewer expected points; ratings then learn from this adjusted expectation,
+            # so a game played without a star doesn't drag the team's rating down
+            lost_h = (absences.get((g["game_id"], h)) or {}).get("points_lost") or 0.0
+            lost_a = (absences.get((g["game_id"], a)) or {}).get("points_lost") or 0.0
+            rate_h -= 100 * params.injury_weight * lost_h / max(poss, 1.0)
+            rate_a -= 100 * params.injury_weight * lost_a / max(poss, 1.0)
         exp_h, exp_a = poss * rate_h / 100, poss * rate_a / 100
         box_h, box_a = boxes.get((g["game_id"], h)), boxes.get((g["game_id"], a))
         with_box = box_h is not None and box_a is not None

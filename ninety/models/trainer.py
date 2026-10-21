@@ -191,7 +191,7 @@ def champion(store, kind="elo", league_id="NBA"):
 
 TOTALS_GRID = {"rate_lr": (0.03, 0.06, 0.1), "pace_lr": (0.03, 0.06, 0.1, 0.15),
                "carry_over": (0.3, 0.5, 0.7, 0.9), "home_edge": (1.0, 2.5, 4.0, 5.0),
-               "ot_adjust": (False, True)}
+               "ot_adjust": (False, True), "injury_weight": (0.0, 0.1, 0.2, 0.3, 0.4)}
 
 
 def totals_candidates():
@@ -216,8 +216,10 @@ def _baseline_rows(games, labels):
     return rows
 
 
-def train_totals(games, boxes, grid=None):
-    """Pure: games + team boxes -> report. Settings chosen on dev CRPS (total + margin); locked scored once."""
+def train_totals(games, boxes, grid=None, absences=None, compare=None):
+    """Pure: games + team boxes -> report. Settings chosen on dev CRPS (total + margin); locked scored once.
+    absences: missing-player points per (game, team) (C4); compare: TotalsParams of the current champion,
+    scored on the same locked games (paired) so promotion is judged against what forecasts today."""
     from . import totals as tm
     if len(games) < MIN_GAMES:
         raise ValueError(f"need at least {MIN_GAMES} finished games to train, have {len(games)}")
@@ -229,22 +231,40 @@ def train_totals(games, boxes, grid=None):
     locked_ids = frozenset(gid for gid, v in labels.items() if v == "locked")
     scored = []
     for params in grid:
-        rows = tm.replay(games, boxes, params, no_update=locked_ids)   # choosing: locked results unseen
+        rows = tm.replay(games, boxes, params, no_update=locked_ids, absences=absences)   # choosing: locked unseen
         dev = [r for r in rows if is_dev(r)]
         s_total, s_margin = tm.residual_sigma(dev, "exp_total", "total"), tm.residual_sigma(dev, "exp_margin", "margin")
         objective = tm.score(dev, "exp_total", "total", s_total)["crps"] + tm.score(dev, "exp_margin", "margin", s_margin)["crps"]
         scored.append({"params": params, "rows": rows, "sigma_total": s_total, "sigma_margin": s_margin,
                        "objective": objective})
     best = min(scored, key=lambda s: (s["objective"], json.dumps(s["params"].as_dict(), sort_keys=True)))
-    best = dict(best, rows=tm.replay(games, boxes, best["params"]))   # reporting: normal replay
+    best = dict(best, rows=tm.replay(games, boxes, best["params"], absences=absences))   # reporting: normal replay
     base = _baseline_rows(games, labels)
     base_dev = [r for r in base if is_dev(r)]
     b_total, b_margin = tm.residual_sigma(base_dev, "exp_total", "total"), tm.residual_sigma(base_dev, "exp_margin", "margin")
     dev_rows = [r for r in best["rows"] if is_dev(r)]
     locked_rows = [r for r in best["rows"] if is_locked(r)]
     base_locked = [r for r in base if is_locked(r)]
+    vs_champion = {}
+    if compare is not None:
+        champ_rows = tm.replay(games, boxes, compare, absences=absences)
+        champ_dev = [r for r in champ_rows if is_dev(r)]
+        c_total = tm.residual_sigma(champ_dev, "exp_total", "total")
+        c_margin = tm.residual_sigma(champ_dev, "exp_margin", "margin")
+        champ_locked = [r for r in champ_rows if is_locked(r)]
+        vs_champion = {
+            "params": compare.as_dict(),
+            "locked": {"total": tm.score(champ_locked, "exp_total", "total", c_total),
+                       "margin": tm.score(champ_locked, "exp_margin", "margin", c_margin)},
+            "total": metrics.paired_difference(
+                [tm.crps_normal(r["total"], r["exp_total"], best["sigma_total"]) for r in locked_rows],
+                [tm.crps_normal(r["total"], r["exp_total"], c_total) for r in champ_locked]),
+            "margin": metrics.paired_difference(
+                [tm.crps_normal(r["margin"], r["exp_margin"], best["sigma_margin"]) for r in locked_rows],
+                [tm.crps_normal(r["margin"], r["exp_margin"], c_margin) for r in champ_locked])}
     return {
-        "params": best["params"].as_dict(),
+        "params": best["params"].as_dict(), "vs_champion": vs_champion,
+        "absences_known": sum(1 for v in (absences or {}).values() if v["players"]),
         "sigma_total": round(best["sigma_total"], 3), "sigma_margin": round(best["sigma_margin"], 3),
         "grid_size": len(grid),
         "edge_of_grid": [k for k, v in TOTALS_GRID.items() if full_grid and not isinstance(v[0], bool)
@@ -273,10 +293,21 @@ def train_totals(games, boxes, grid=None):
 def run_totals_training(store, run, league_id="NBA"):
     from .boxsums import team_boxes
     from .totals import TotalsParams
+    from ..features.nba import _logs_by_game
+    from .absences import absences as missing_players
+    from .boxsums import league_log_rows
+    from .totals import TotalsParams as _TP
     games = finished_games(store, league_id)
-    boxes = team_boxes(store, league_id)
+    log_rows = league_log_rows(store, league_id)
+    boxes = team_boxes(store, league_id, rows=log_rows)
+    by_game = _logs_by_game(log_rows, datetime.max.replace(tzinfo=timezone.utc))
+    absences = missing_players(games, by_game)
+    current = champion(store, "totals", league_id)
+    compare = _TP(**{k: v for k, v in current["params"].items() if k in _TP.__dataclass_fields__}) if current else None
     run.count("games", len(games))
-    report = train_totals(games, boxes)
+    report = train_totals(games, boxes, absences=absences, compare=compare)
+    if current:
+        report["vs_champion"]["version_id"] = current["version_id"]
     params = TotalsParams(**report["params"])
     row = {"version_id": f"{params.version_id(league_id)}-d{report['data_hash'][:8]}", "league_id": league_id,
            "kind": "totals", "params": {**params.as_dict(), "sigma_total": report["sigma_total"],

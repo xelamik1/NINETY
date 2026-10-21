@@ -68,7 +68,8 @@ class TotalsPlugin:
 
     @staticmethod
     def predict(packet, params, version_id="", sigma_total=None, sigma_margin=None):
-        rows = totals_replay(packet["history"] + [_stub(packet)], packet.get("boxes") or {}, params)
+        rows = totals_replay(packet["history"] + [_stub(packet)], packet.get("boxes") or {}, params,
+                             absences=packet.get("absences"))
         row = next(r for r in reversed(rows) if r["game_id"] == packet["game_id"])
         notes = () if sigma_total else ("spreads are defaults, not fitted",)
         return ScoreDistribution(home_mean=max(row["exp_home"], 0.0), away_mean=max(row["exp_away"], 0.0),
