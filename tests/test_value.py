@@ -161,3 +161,25 @@ class ValueViewTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaleBatchTest(unittest.TestCase):
+    def test_only_newest_batch_lines(self):
+        store = LocalStore()
+        try:
+            store.upsert("teams", teams.store_rows())
+            base = {"run_id": "r", "game_id": "espn:nba:game:1", "league_id": "NBA", "horizon": "pregame_early",
+                    "player_id": None, "push_probability": 0.0, "distribution": {}, "missing": [], "decision": "research",
+                    "pass_reasons": [], "cutoff_at": "2026-10-21T15:00:00+00:00", "scheduled_at": "2026-10-22T02:00:00+00:00"}
+            def row(fid, line, p, made, h, version="totals-nba-v1-a"):
+                return {**base, "forecast_id": fid, "market_type": "total", "selection": "over", "line": line,
+                        "probability": p, "made_at": made, "inputs_hash": h, "model_version": version,
+                        "inputs": {"role": "published", "model_status": "champion"}}
+            store.insert("model_versions", [{"version_id": v, "league_id": "NBA", "kind": "totals", "params": {},
+                                             "status": "champion"} for v in ("totals-nba-v1-a", "totals-nba-v1-b")])
+            store.insert("forecasts", [row("f1", 233.5, 0.45, "2026-10-21T14:00:00+00:00", "old"),
+                                       row("f2", 221.5, 0.50, "2026-10-21T18:00:00+00:00", "new", "totals-nba-v1-b")])
+            got = value.latest_published(store, ["espn:nba:game:1"])
+            self.assertEqual([r["forecast_id"] for r in got], ["f2"])          # stale 233.5 line from the old run dropped
+        finally:
+            store.close()

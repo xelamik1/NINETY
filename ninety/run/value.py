@@ -112,11 +112,21 @@ def assess(forecast, quotes, min_edge):
 
 
 def latest_published(store, game_ids):
-    """Newest published forecast per (game, market, selection, line)."""
+    """Newest published forecast per (game, market, selection, line), from the game's NEWEST forecast batch
+    only: a line that the latest run no longer forecasts (other model, other Kalshi lines) must not show
+    an older probability next to newer ones. Team markets of one run share an inputs_hash per model;
+    props are per player (their own hash), so they keep newest-per-player."""
     latest = {}
     for game_id in game_ids:
-        for r in store.select_all("forecasts", {"game_id": game_id}, order_by="made_at"):
-            if (r["inputs"] or {}).get("role") != "published":
+        rows = [r for r in store.select_all("forecasts", {"game_id": game_id}, order_by="made_at")
+                if (r["inputs"] or {}).get("role") == "published"]
+        newest = {}                                   # model kind (by version prefix) -> newest team-market batch
+        for r in rows:
+            if not r["market_type"].startswith("player_"):
+                newest[r["model_version"].split("-v")[0]] = r["inputs_hash"]     # e.g. totals-nba, soccer-corners
+        current = set(newest.values())
+        for r in rows:
+            if not r["market_type"].startswith("player_") and r["inputs_hash"] not in current:
                 continue
             latest[(r["game_id"], r["market_type"], r.get("player_id"), r["selection"], r["line"])] = r
     return list(latest.values())
