@@ -4,6 +4,7 @@ Ticker shape (checked live 2026-10-10):
     KXNBAGAME-26OCT16DENLAL-LAL     moneyline, DEN @ LAL on 16 Oct 2026, YES = LAL wins
     KXNBATOTAL-26OCT10SASPHX-243    total, YES = over floor_strike (242.5)
     KXNBASPREAD-26OCT10SASPHX-SAS9  spread, YES = SAS wins by more than floor_strike (8.5)
+    KXNBATEAMTOTAL-26OCT21ATLORL-ORL117  team total, YES = ORL scores over floor_strike (116.5)
 The date is the US game date; teams are away then home.
 
 Rules kept here:
@@ -26,7 +27,8 @@ from ...eastern import to_eastern
 from . import teams
 
 BASE = "https://external-api.kalshi.com/trade-api/v2/markets?"
-SERIES = {"KXNBAGAME": "moneyline", "KXNBATOTAL": "total", "KXNBASPREAD": "spread"}
+SERIES = {"KXNBAGAME": "moneyline", "KXNBATOTAL": "total", "KXNBASPREAD": "spread",
+          "KXNBATEAMTOTAL": "team_total"}      # team_total: YES = that team scores over floor_strike
 MONTHS = {m: i for i, m in enumerate(("JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                                       "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
 _EVENT = re.compile(r"^(KX[A-Z0-9]+)-(\d{2})([A-Z]{3})(\d{2})([A-Z]{4,8})$")
@@ -96,6 +98,10 @@ def snapshot_row(market, games, observed_at):
             game = candidates[0]
             if market_type == "total":
                 selection = "over" if market.get("strike_type") == "greater" else None
+            elif market_type == "team_total":
+                team = teams.resolve("kalshi", re.sub(r"\d+$", "", suffix or ""))
+                selection = (f"{team}|over" if team in (away_id, home_id) and market.get("strike_type") == "greater"
+                             else None)
             else:
                 code = re.sub(r"\d+$", "", suffix or "")
                 selection = teams.resolve("kalshi", code)
@@ -105,7 +111,7 @@ def snapshot_row(market, games, observed_at):
                 game, reason = None, "YES side not understood"
             else:
                 status = "matched"
-    line = market.get("floor_strike") if market_type in ("total", "spread") else None
+    line = market.get("floor_strike") if market_type in ("total", "spread", "team_total") else None
     yes_bid = _price(market.get("yes_bid_dollars"), market.get("yes_bid_size_fp"))
     yes_ask = _price(market.get("yes_ask_dollars"), market.get("yes_ask_size_fp"))
     content = {
@@ -123,7 +129,8 @@ def snapshot_row(market, games, observed_at):
         "rules": {"primary": market.get("rules_primary"), "strike_type": market.get("strike_type"),
                   "yes_means": ("selection wins" if market_type == "moneyline" else
                                 "total points > line" if market_type == "total" else
-                                "selection wins by more than line" if market_type == "spread" else None),
+                                "selection wins by more than line" if market_type == "spread" else
+                                "team points > line" if market_type == "team_total" else None),
                   "can_close_early": market.get("can_close_early")},
         "source_time": providers.timestamp(market["updated_time"]) if market.get("updated_time") else None,
         "raw": {"event_ticker": market.get("event_ticker"), "title": market.get("title"),

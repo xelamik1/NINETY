@@ -396,7 +396,10 @@ def value_view_command(ctx, args):
     def label(f):
         g = by_id[f["game_id"]]
         match = f"{teams.team(g['away_id']).abbrev}@{teams.team(g['home_id']).abbrev}"
-        sel = teams.team(f["selection"]).abbrev if f["selection"].startswith("nba:team:") else f["selection"]
+        sel = f["selection"]
+        if sel.startswith("nba:team:"):
+            team_part, _, direction = sel.partition("|")
+            sel = teams.team(team_part).abbrev + (f" {direction}" if direction else "")
         line = "" if f["line"] is None else f" {f['line']:+g}" if f["market_type"] == "spread" else f" {f['line']:g}"
         return f"{match:<9} {f['market_type']:<9} {sel}{line}"
     out = [f"NBA {day} — MOST LIKELY (published model, trivial >95% hidden):"]
