@@ -769,6 +769,8 @@ def models_command(ctx, args):
         locked = (r.get("metrics") or {}).get("locked") or {}
         if locked.get("n") and "log_loss_1x2" in locked:
             score = f"locked 1X2 log loss {locked['log_loss_1x2']:.4f} n={locked['n']} (all competitions)"
+        elif locked.get("n") and "log_score" in locked:
+            score = f"locked props log score {locked['log_score']:.4f} n={locked['n']}"
         elif locked.get("n"):
             score = f"locked log loss {locked['log_loss']:.4f} n={locked['n']}"
         elif (locked.get("total") or {}).get("n"):
