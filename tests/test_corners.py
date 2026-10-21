@@ -54,3 +54,49 @@ class CornersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CornersPipelineTest(unittest.TestCase):
+    def test_rows_quotes_and_grading(self):
+        from ninety.run import forecast_soccer, settle, value
+        from ninety.sports.soccer import clubs
+        from ninety.store.local import LocalStore
+        store = LocalStore()
+        try:
+            store.upsert("teams", clubs.store_rows())
+            epl = [r["team_id"] for r in clubs.store_rows() if r["league_id"] == "EPL"][:4]
+            start = datetime(2026, 8, 15, 14, 0, tzinfo=timezone.utc)
+            games, stats = [], []
+            for i in range(24):
+                h, a = epl[i % 4], epl[(i + 1) % 4]
+                day = start + timedelta(days=3 * i)
+                gid = f"espn:soc:game:{100 + i}"
+                games.append({"id": f"o{i}", "game_id": gid, "league_id": "EPL", "season": "2026-27", "phase": "regular",
+                              "scheduled_at": day.isoformat(), "home_id": h, "away_id": a, "status": "final",
+                              "home_score": 1, "away_score": 0, "source": "test", "raw": {"regulation_score": [1, 0]},
+                              "observed_at": (day + timedelta(hours=3)).isoformat()})
+                for team, c in ((h, 6), (a, 4)):
+                    stats.append({"id": f"s{i}{team}", "game_id": gid, "team_id": team, "league_id": "EPL",
+                                  "stats": {"corners": c}, "source": "test", "observed_at": (day + timedelta(hours=3)).isoformat()})
+            store.insert("games", games)
+            store.insert("team_game_stats", stats)
+            kick = start + timedelta(days=80)
+            upcoming = {"id": "up", "game_id": "espn:soc:game:999", "league_id": "EPL", "season": "2026-27", "phase": "regular",
+                        "scheduled_at": kick.isoformat(), "home_id": epl[0], "away_id": epl[1], "status": "scheduled",
+                        "source": "test", "raw": {}, "observed_at": (kick - timedelta(days=1)).isoformat()}
+            store.insert("games", [upcoming])
+            rows = forecast_soccer.forecast_game(store, upcoming, kick - timedelta(hours=5), "run1")
+            corners = [r for r in rows if r["market_type"] == "corners_total"]
+            self.assertEqual(sorted({r["line"] for r in corners}), [8.5, 9.5, 10.5])
+            over = next(r for r in corners if r["line"] == 9.5 and r["selection"] == "over")
+            under = next(r for r in corners if r["line"] == 9.5 and r["selection"] == "under")
+            self.assertAlmostEqual(over["probability"] + under["probability"], 1.0, places=5)
+            self.assertTrue(over["model_version"].startswith("soccer-corners-v1"))
+            snap = {"market_type": "corners_total", "selection": "over", "line": 9.5, "venue": "kalshi", "yes_ask": 0.5,
+                    "yes_bid": 0.48, "no_ask": 0.52, "no_bid": 0.5, "id": "p", "instrument": "i"}
+            self.assertEqual(value.quote_for(under, [snap], upcoming)[0]["ask"], 0.52)
+            result = {"status": "final", "home_score": 2, "away_score": 1, "details": {"corners_total": 11}}
+            self.assertEqual(settle.grade(over, result, upcoming)[0], "win")
+            self.assertEqual(settle.grade(over, dict(result, details={}), upcoming)[0], "unresolved")
+        finally:
+            store.close()

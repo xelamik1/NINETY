@@ -95,3 +95,33 @@ def nb_pmf(mean, size, max_count=40):
 
 def prob_at_least(pmf, n):
     return sum(pmf[int(n):]) if n > 0 else 1.0
+
+
+class CornersPlugin:
+    """Plug-in contract (section 3a): packet in, CountDistribution of TOTAL corners out."""
+    kind = "soccer_corners"
+    default_params = CornersParams()
+    from .outputs import CountDistribution as output
+
+    @staticmethod
+    def params_from(row):
+        names = set(CornersParams.__dataclass_fields__)
+        return CornersParams(**{k: v for k, v in row["params"].items() if k in names})
+
+    @staticmethod
+    def version_for(params):
+        return params.version_id()
+
+    @staticmethod
+    def predict(packet, params, version_id=""):
+        from .outputs import CountDistribution
+        stub = {k: packet[k] for k in ("game_id", "league_id", "season", "scheduled_at", "home_id", "away_id")}
+        stub.update({"neutral_site": packet.get("neutral_site"), "status": "scheduled"})
+        rows = replay(packet["history"] + [stub], packet.get("corners") or {}, params)
+        row = next(r for r in reversed(rows) if r["game_id"] == packet["game_id"])
+        pmf = nb_pmf(row["home_exp"] + row["away_exp"], params.size)
+        known = sum(1 for g in packet["history"] if g["game_id"] in (packet.get("corners") or {}))
+        return CountDistribution(pmf=tuple(pmf), stat="corners_total", player_id="",
+                                 model_version=version_id or params.version_id(),
+                                 notes=(f"history matches with corner counts: {known}",
+                                        f"expected corners home {row['home_exp']:.2f} away {row['away_exp']:.2f}"))

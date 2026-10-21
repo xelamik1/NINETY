@@ -65,7 +65,7 @@ def quote_for(forecast, prices, game):
             side = yes if p["selection"] == selection else None       # home / away / draw each have their own market
         elif market == "btts":
             side = yes if selection == "btts_yes" else no if selection == "btts_no" else None
-        elif market == "total" and p["line"] == line:
+        elif market in ("total", "corners_total") and p["line"] == line:
             side = yes if selection == "over" else no if selection == "under" else None
         elif market == "team_total" and p["line"] == line and "|" in selection                 and p["selection"] == selection.split("|")[0] + "|over":
             side = yes if selection.endswith("|over") else no if selection.endswith("|under") else None

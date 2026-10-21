@@ -25,7 +25,8 @@ class ParseTest(unittest.TestCase):
 
     def test_series_names(self):
         self.assertEqual(kalshi.series_for("LIGUE1"), {"GAME": "KXLIGUE1GAME", "TOTAL": "KXLIGUE1TOTAL",
-                                                       "BTTS": "KXLIGUE1BTTS", "SPREAD": "KXLIGUE1SPREAD"})
+                                                       "BTTS": "KXLIGUE1BTTS", "SPREAD": "KXLIGUE1SPREAD",
+                                                       "CORNERS": "KXLIGUE1CORNERS"})
 
     def test_codes_are_per_competition(self):
         self.assertEqual(kalshi.parse_event("KXEPLGAME-26OCT21SPOASK", "EPL")["splits"], [])
@@ -60,6 +61,18 @@ class RowTest(unittest.TestCase):
         self.assertEqual(self.row(market("KXUCLGAME", "SPO"), games=[moved])["match_status"], "unmatched")
 
 
+class CornersTickerTest(unittest.TestCase):
+    def test_corners_market(self):
+        m = {"ticker": "KXUCLCORNERS-26OCT21RMARBL-9", "event_ticker": "KXUCLCORNERS-26OCT21RMARBL",
+             "floor_strike": 9, "strike_type": "greater_or_equal", "yes_ask_dollars": "0.7000", "yes_ask_size_fp": "5",
+             "yes_bid_dollars": "0.6700", "yes_bid_size_fp": "5"}
+        real, rbl = clubs.resolve_kalshi("UCL", "RMA"), clubs.resolve_kalshi("UCL", "RBL")
+        game = {"game_id": "espn:soc:game:x", "home_id": real, "away_id": rbl, "scheduled_at": "2026-10-21T19:00:00+00:00"}
+        row = kalshi.snapshot_row(m, "UCL", [game], "2026-10-21T12:00:00+00:00")
+        self.assertEqual((row["market_type"], row["selection"], row["line"], row["match_status"]),
+                         ("corners_total", "over", 8.5, "matched"))
+
+
 class PullTest(unittest.TestCase):
     def test_pull_only_that_day_all_series(self):
         store = LocalStore()
@@ -68,7 +81,7 @@ class PullTest(unittest.TestCase):
 
             def fetch(url):
                 series = next(s for s in kalshi.series_for("UCL").values() if f"series_ticker={s}&" in url)
-                return {"status": "ok", "error_code": None, "body": {"markets": M[series], "cursor": ""}}
+                return {"status": "ok", "error_code": None, "body": {"markets": M.get(series, []), "cursor": ""}}
             with RunLog(store, "snapshot-prices", {}) as run:
                 rows = kalshi.pull(store, run, "UCL", "2026-10-21", [GAME], fetch=fetch, now=NOW)
                 none = kalshi.pull(store, run, "UCL", "2026-10-22", [GAME], fetch=fetch, now=NOW)

@@ -50,4 +50,15 @@ def game_packet(store, game, cutoff, observations=None):
     return {"game_id": game["game_id"], "league_id": game["league_id"], "season": game["season"],
             "phase": game["phase"], "scheduled_at": game["scheduled_at"], "home_id": game["home_id"],
             "away_id": game["away_id"], "neutral_site": game.get("neutral_site"), "cutoff": cutoff.isoformat(),
-            "history": history, "matches_known": played, "missing": missing}
+            "history": history, "matches_known": played, "missing": missing,
+            "corners": corners_as_of(store, cutoff)}
+
+
+def corners_as_of(store, cutoff):
+    """{game_id: {team_id: corners}} from team_game_stats observed by the cutoff (B12)."""
+    from ..models.corners import corners_by_game
+    from ..sports.soccer.clubs import COMPETITIONS as SCORED
+    rows = []
+    for comp in SCORED:
+        rows += [r for r in cached_rows(store, "team_game_stats", {"league_id": comp}) if _instant(r["observed_at"]) <= cutoff]
+    return corners_by_game(rows)

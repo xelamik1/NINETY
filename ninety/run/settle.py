@@ -82,6 +82,12 @@ def grade(forecast, result, game, player_stat=None):
             return "push", push_p
         hit = total > line if sel == "over" else total < line
         return ("win", p) if hit else ("loss", max(0.0, 1 - p - push_p))
+    if market == "corners_total":
+        corners = (result.get("details") or {}).get("corners_total")
+        if corners is None:
+            return "unresolved", None
+        hit = corners > line if sel == "over" else corners < line
+        return ("win", p) if hit else ("loss", 1 - p)
     if market == "team_total":
         team_id, direction = sel.split("|")
         points = hs if team_id == game["home_id"] else as_
@@ -262,7 +268,18 @@ def settle_soccer(store, run, competition, day, now=None, fetch=None):
         corrected = any(r["revision"] != result["revision"] for r in earlier)
         if not store.get("results", {"id": result["id"]}):
             _insert_result(store, run, result)
-        rows = [r for r in (review_row(f, result, game, {}, corrected) for f in forecasts) if r is not None]
+        # corners are graded from team_game_stats (stored with the box score just pulled); not part of the
+        # result row, so a late corner count can still grade later without a new result revision
+        stats = store.select("team_game_stats", {"game_id": game["game_id"]}, order_by="observed_at", limit=20)
+        per_team = {}
+        for s in stats:
+            if (s.get("stats") or {}).get("corners") is not None:
+                per_team[s["team_id"]] = s["stats"]["corners"]
+        grading = result
+        if game["home_id"] in per_team and game["away_id"] in per_team:
+            grading = {**result, "details": {**(result.get("details") or {}),
+                                             "corners_total": per_team[game["home_id"]] + per_team[game["away_id"]]}}
+        rows = [r for r in (review_row(f, grading, game, {}, corrected) for f in forecasts) if r is not None]
         known = store.get_many("reviews", [r["review_id"] for r in rows])
         fresh = [r for r in rows if r["review_id"] not in known]
         for i in range(0, len(fresh), 400):

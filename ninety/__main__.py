@@ -584,7 +584,7 @@ def _fmt_metrics(name, m):
 
 
 @command("train", "Fit a model's settings on past games (time-ordered) and save it as a challenger.",
-         [(("--kind",), {"default": "elo", "choices": ["elo", "totals", "soccer", "props"], "help": "which model"}),
+         [(("--kind",), {"default": "elo", "choices": ["elo", "totals", "soccer", "props", "corners"], "help": "which model"}),
           (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league (soccer: all competitions)"})])
 def train_command(ctx, args):
     from .models import trainer
@@ -594,6 +594,8 @@ def train_command(ctx, args):
         return _train_soccer(ctx)
     if args.kind == "props":
         return _train_props(ctx)
+    if args.kind == "corners":
+        return _train_corners(ctx)
     version_id, r = trainer.run_training(ctx.store, ctx.run)
     b = r["blocks"]
     lines = [f"Trained {args.kind} on {r['games']} games ({r['first_game'][:10]} to {r['last_game'][:10]}); "
@@ -672,6 +674,27 @@ def _train_totals(ctx):
     if r.get("edge_of_grid"):
         lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")
     lines.append(f"Saved as challenger {version_id}.")
+    return "\n".join(lines)
+
+
+def _train_corners(ctx):
+    from .models import corners_trainer
+    versions, r = corners_trainer.run_training(ctx.store, ctx.run)
+    fmt = lambda name, m: (f"  {name:<28} n={m['n']:<5} log loss {m['log_loss']:.4f}  "
+                           f"mean expected {m['mean_expected']:.2f} vs actual {m['mean_actual']:.2f} total corners")
+    verdict = lambda d: {"A better": "this model is better", "B better": "this model is WORSE",
+                         "not distinguishable": "not distinguishable yet"}.get(d.get("verdict"), "n/a")
+    pv, pb = r["paired"]["vs_default"], r["paired"]["vs_baseline"]
+    lines = [f"Trained corners on {r['matches_with_corners']} matches with corner counts ({r['grid_size']} settings tried).",
+             f"Chosen settings: {r['params']}",
+             fmt("dev (chosen on these)", r["dev"]), fmt("LOCKED: this model", r["locked"]),
+             fmt("LOCKED: default settings", r["default_locked"]), fmt("LOCKED: league average", r["baseline_locked"]),
+             f"  paired vs default: {pv.get('mean_difference', 0):+.4f} (±{pv.get('se', 0):.4f}) -> {verdict(pv)}",
+             f"  paired vs league average: {pb.get('mean_difference', 0):+.4f} (±{pb.get('se', 0):.4f}) -> {verdict(pb)}"]
+    if r["edge_of_grid"]:
+        lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")
+    lines.append(f"Saved {len(versions)} challengers (one per competition). Alex decides; promote all with:")
+    lines.append(f"  python -m ninety promote --version {','.join(versions)} --approved-by Alex --confirm")
     return "\n".join(lines)
 
 

@@ -81,7 +81,9 @@ from .props import PropsPlugin  # noqa: E402  (kept here so the registry lists e
 
 from .soccer import SoccerPlugin  # noqa: E402
 
-PLUGINS = {p.kind: p for p in (EloPlugin, TotalsPlugin, PropsPlugin, SoccerPlugin)}
+from .corners import CornersPlugin  # noqa: E402
+
+PLUGINS = {p.kind: p for p in (EloPlugin, TotalsPlugin, PropsPlugin, SoccerPlugin, CornersPlugin)}
 
 
 def resolve(store, kind, league_id="NBA"):
