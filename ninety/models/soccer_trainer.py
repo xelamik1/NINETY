@@ -1,0 +1,186 @@
+"""Fit the soccer goal model's settings on past matches (roadmap C8a). Same honesty rules as the NBA trainer.
+
+Blocks, per competition and season, in time order:
+- warm-up: the first 15% of each competition's FIRST season (ratings start from zero; not scored)
+- locked:  the last 20% of every competition-season. While choosing settings these matches are
+           predicted but never learned from, and their results never pick anything.
+- dev:     everything else, grouped by month. Settings are chosen on dev 1X2 log loss.
+History-only leagues (Norway, Portugal, ...) update ratings but are never scored: we don't forecast them.
+Only 90-minute scores are used (markets settle on 90 minutes).
+"""
+from collections import OrderedDict
+from datetime import datetime, timezone
+import hashlib
+import itertools
+import json
+import math
+from . import metrics
+from .soccer import SoccerParams, outcome_probs, regulation, replay
+
+SCORED = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
+WARMUP_SHARE, LOCKED_SHARE = 0.15, 0.20
+MIN_SCORED = 300
+GRID = {"lr": (0.02, 0.04, 0.06, 0.08), "home_edge": (0.1, 0.2, 0.3), "carry_over": (0.5, 0.7, 0.9),
+        "league_lr": (0.0, 0.02, 0.05), "base_lr": (0.005, 0.01, 0.02)}
+EPS = 1e-12
+
+
+def finished(observations):
+    """Latest observation per match -> finished matches with a 90-minute score, in time order."""
+    latest = {}
+    for row in observations:
+        current = latest.get(row["game_id"])
+        if current is None or row["observed_at"] >= current["observed_at"]:
+            latest[row["game_id"]] = row
+    out = [g for g in latest.values() if g["status"] == "final" and regulation(g) is not None]
+    out.sort(key=lambda g: (g["scheduled_at"], g["game_id"]))
+    return out
+
+
+def split(games):
+    """game_id -> 'warmup' | 'locked' | 'dev:<YYYY-MM>' | 'history' (updates only, never scored)."""
+    groups, first_season = OrderedDict(), {}
+    for g in games:
+        groups.setdefault((g["league_id"], g["season"]), []).append(g)
+        first_season.setdefault(g["league_id"], g["season"])
+    labels = {}
+    for (league, season), rows in groups.items():
+        n = len(rows)
+        locked_from = n - int(round(n * LOCKED_SHARE))
+        warmup_to = int(round(n * WARMUP_SHARE)) if first_season[league] == season else 0
+        for i, g in enumerate(rows):
+            if league not in SCORED:
+                labels[g["game_id"]] = "history"
+            elif i < warmup_to:
+                labels[g["game_id"]] = "warmup"
+            elif i >= locked_from:
+                labels[g["game_id"]] = "locked"
+            else:
+                labels[g["game_id"]] = "dev:" + g["scheduled_at"][:7]
+    return labels
+
+
+def _outcome(score):
+    h, a = score
+    return 0 if h > a else 1 if h == a else 2
+
+
+def _scored(predictions, labels, keep):
+    """-> list of per-match dicts with the 1X2 / BTTS / over-2.5 probabilities and what happened."""
+    out = []
+    for p in predictions:
+        if p["score"] is None or not keep(labels.get(p["game_id"], "")):
+            continue
+        home, draw, away, btts, over = outcome_probs(p["home_exp"], p["away_exp"])
+        h, a = p["score"]
+        out.append({"game_id": p["game_id"], "p": (home, draw, away), "outcome": _outcome(p["score"]),
+                    "btts": (btts, h > 0 and a > 0), "over": (over, h + a > 2.5),
+                    "goals": h + a, "expected": p["home_exp"] + p["away_exp"]})
+    return out
+
+
+def _losses(rows):
+    return [-math.log(max(r["p"][r["outcome"]], EPS)) for r in rows]
+
+
+def _summary(rows):
+    if not rows:
+        return {"n": 0}
+    losses = _losses(rows)
+    n = len(losses)
+    mean = sum(losses) / n
+    se = (sum((x - mean) ** 2 for x in losses) / max(1, n - 1)) ** 0.5 / n ** 0.5
+    return {"n": n, "log_loss_1x2": round(mean, 5), "se": round(se, 5),
+            "btts_log_loss": round(metrics.log_loss([r["btts"] for r in rows]), 5),
+            "over25_log_loss": round(metrics.log_loss([r["over"] for r in rows]), 5),
+            "goals_bias": round(sum(r["expected"] - r["goals"] for r in rows) / n, 3),
+            "btts_rate": round(sum(r["btts"][1] for r in rows) / n, 4),
+            "btts_predicted": round(sum(r["btts"][0] for r in rows) / n, 4)}
+
+
+def candidates():
+    keys = list(GRID)
+    for values in itertools.product(*(GRID[k] for k in keys)):
+        yield SoccerParams(**dict(zip(keys, values)))
+
+
+def data_hash(games):
+    rows = [(g["game_id"], g["scheduled_at"], g["home_id"], g["away_id"], regulation(g)) for g in games]
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+
+
+def train(games, grid=None):
+    """Pure: finished matches (all competitions incl. history-only) -> report dict."""
+    labels = split(games)
+    dev_keep = lambda label: label.startswith("dev:")
+    locked_keep = lambda label: label == "locked"
+    if sum(1 for v in labels.values() if dev_keep(v)) < MIN_SCORED:
+        raise ValueError(f"need at least {MIN_SCORED} dev matches in our competitions to train")
+    full_grid = grid is None
+    grid = list(grid or candidates())
+    locked_ids = frozenset(gid for gid, v in labels.items() if v == "locked")
+    scored = []
+    for params in grid:
+        predictions = replay(games, params, no_update=locked_ids)      # choosing: locked results unseen
+        dev = _scored(predictions, labels, dev_keep)
+        scored.append({"params": params, "dev_loss": sum(_losses(dev)) / len(dev)})
+    best = min(scored, key=lambda s: (s["dev_loss"], json.dumps(s["params"].as_dict(), sort_keys=True)))["params"]
+
+    # Reporting: normal replay (every result updates, as in real use) for chosen and default settings.
+    chosen_rows = _scored(replay(games, best), labels, lambda label: True)
+    default_rows = _scored(replay(games, SoccerParams()), labels, lambda label: True)
+    by = lambda rows, keep: [r for r in rows if keep(labels[r["game_id"]])]
+    dev_rows = by(chosen_rows, dev_keep)
+    base = [sum(r["outcome"] == k for r in dev_rows) / len(dev_rows) for k in range(3)]   # dev home/draw/away rates
+    locked_chosen, locked_default = by(chosen_rows, locked_keep), by(default_rows, locked_keep)
+    baseline_rows = [dict(r, p=tuple(base)) for r in locked_chosen]
+    league_of = {g["game_id"]: g["league_id"] for g in games}
+    per_competition = {}
+    for comp in SCORED:
+        rows = [r for r in locked_chosen if league_of[r["game_id"]] == comp]
+        if rows:
+            per_competition[comp] = _summary(rows)
+    return {
+        "params": best.as_dict(), "grid_size": len(grid),
+        "blocks": {k: sum(1 for v in labels.values() if (v.startswith("dev:") if k == "dev" else v == k))
+                   for k in ("warmup", "dev", "locked", "history")},
+        "dev": _summary(dev_rows),
+        "locked": _summary(locked_chosen),
+        "baselines": {"default_settings_locked": _summary(locked_default),
+                      "base_rates_locked": _summary(baseline_rows),
+                      "base_rates": [round(x, 4) for x in base]},
+        "paired": {"vs_default_settings": metrics.paired_difference(_losses(locked_chosen), _losses(locked_default)),
+                   "vs_base_rates": metrics.paired_difference(_losses(locked_chosen), _losses(baseline_rows))},
+        "per_competition_locked": per_competition,
+        "edge_of_grid": [k for k, values in GRID.items() if full_grid and best.as_dict()[k] in (min(values), max(values))],
+        "data_hash": data_hash(games), "games": len(games),
+        "trained_through": max(r for r in (g["scheduled_at"] for g in games if dev_keep(labels[g["game_id"]]))),
+    }
+
+
+def run_training(store, run):
+    """Train on every stored soccer match; one challenger row per competition (same settings), so each
+    competition's champion can be promoted (all at once with `promote --kind soccer`)."""
+    from ..features.soccer import all_observations
+    from .trainer import record_locked_look
+    games = finished(all_observations(store))
+    run.count("games", len(games))
+    report = train(games)
+    params = SoccerParams(**report["params"])
+    versions = []
+    for comp in SCORED:
+        row = {"version_id": f"{params.version_id()}-{comp.lower()}-d{report['data_hash'][:8]}", "league_id": comp,
+               "kind": "soccer_poisson", "params": params.as_dict(), "trained_through": report["trained_through"],
+               "training": {"method": "grid search on dev 1X2 log loss; locked = last 20% of each competition-season",
+                            "grid": {k: list(v) for k, v in GRID.items()}, "grid_size": report["grid_size"],
+                            "blocks": report["blocks"], "data_hash": report["data_hash"], "games": report["games"],
+                            "trained_at": datetime.now(timezone.utc).isoformat(), "shared_across": list(SCORED)},
+               "metrics": {"dev": report["dev"], "locked": report["locked"], "baselines": report["baselines"],
+                           "competition_locked": report["per_competition_locked"].get(comp)},
+               "code_hash": None, "status": "challenger"}
+        if store.get("model_versions", {"version_id": row["version_id"]}) is None:
+            store.insert("model_versions", row)
+            run.count("versions_new", 1)
+        versions.append(row["version_id"])
+    report["locked_looks"] = record_locked_look(store, "soccer_poisson", report, versions[0], "UCL")
+    return versions, report
