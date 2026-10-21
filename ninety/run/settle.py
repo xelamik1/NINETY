@@ -170,7 +170,11 @@ def classify(forecast, result, outcome, p_outcome, z, at_tip, corrected, minutes
     missing = " ".join(forecast.get("missing") or [])
     if any(item in missing for item in CRITICAL_MISSING):
         return "data"
-    seen = (forecast.get("inputs") or {}).get("availability") or {}
+    inputs = forecast.get("inputs") or {}
+    if "starters_seen" in inputs:                                 # C11b rows
+        seen = {t: {"starters": s} for t, s in inputs["starters_seen"].items()}
+    else:
+        seen = inputs.get("availability") or {}                    # rows frozen before C11b
     for team_id, starters in at_tip.items():
         if sorted((seen.get(team_id) or {}).get("starters") or []) != starters:
             return "late_info"

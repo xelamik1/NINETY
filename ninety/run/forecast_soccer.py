@@ -88,7 +88,7 @@ def forecast_game(store, game, now, run_id, observations=None, context=None):
                                                      "model_status": model["status"],
                                                      "corner_matches": len(packet["corners"])}
         row_hash = inputs_hash if model is chosen else _hash({k: v for k, v in row_inputs.items() if k != "cutoff"})
-        key = [game["game_id"], market, selection, line, model["version_id"], horizon, row_hash]
+        key = [game["game_id"], market, selection, line, model["version_id"], row_hash]   # C11b: no horizon
         rows.append({"forecast_id": "fc:" + _hash(key)[:32], "run_id": run_id, "game_id": game["game_id"],
                      "league_id": game["league_id"], "horizon": horizon, "market_type": market, "selection": selection,
                      "player_id": None, "line": line, "probability": round(min(max(probability, 0.0), 1.0), 6),
