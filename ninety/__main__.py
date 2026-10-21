@@ -574,7 +574,7 @@ def _fmt_metrics(name, m):
 
 
 @command("train", "Fit a model's settings on past games (time-ordered) and save it as a challenger.",
-         [(("--kind",), {"default": "elo", "choices": ["elo", "totals", "soccer"], "help": "which model"}),
+         [(("--kind",), {"default": "elo", "choices": ["elo", "totals", "soccer", "props"], "help": "which model"}),
           (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league (soccer: all competitions)"})])
 def train_command(ctx, args):
     from .models import trainer
@@ -582,6 +582,8 @@ def train_command(ctx, args):
         return _train_totals(ctx)
     if args.kind == "soccer":
         return _train_soccer(ctx)
+    if args.kind == "props":
+        return _train_props(ctx)
     version_id, r = trainer.run_training(ctx.store, ctx.run)
     b = r["blocks"]
     lines = [f"Trained {args.kind} on {r['games']} games ({r['first_game'][:10]} to {r['last_game'][:10]}); "
@@ -660,6 +662,28 @@ def _train_totals(ctx):
     if r.get("edge_of_grid"):
         lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")
     lines.append(f"Saved as challenger {version_id}.")
+    return "\n".join(lines)
+
+
+def _train_props(ctx):
+    from .models import props_trainer
+    version_id, r = props_trainer.run_training(ctx.store, ctx.run)
+    d = r["paired_vs_default"]
+    verdict = {"A better": "this model is better", "B better": "this model is WORSE",
+               "not distinguishable": "not distinguishable yet"}.get(d.get("verdict"), "n/a")
+    fmt = lambda name, m: (f"  {name:<26} n={m['n']:<6} log score {m['log_score']:.4f}  "
+                           + "  ".join(f"{k} {v:.3f}" for k, v in m["per_stat"].items() if v is not None))
+    lines = [f"Trained props on {r['cases']} player-games (sampled; {r['grid_size']} settings tried).",
+             f"Chosen settings: {r['params']}",
+             "Score = how surprised the model was by each real stat line (lower = better).",
+             fmt("dev (chosen on these)", r["dev"]), fmt("LOCKED: this model", r["locked"]),
+             fmt("LOCKED: default settings", r["default_locked"]),
+             f"  paired vs default on the same locked player-games: {d.get('mean_difference', 0):+.4f} "
+             f"(±{d.get('se', 0):.4f}, n={d.get('n', 0)}) -> {verdict}",
+             f"Locked block looked at {r['locked_looks']} time(s) for props."]
+    if r["edge_of_grid"]:
+        lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")
+    lines.append(f"Saved as challenger {version_id}. Alex decides (promote = props can give value picks).")
     return "\n".join(lines)
 
 

@@ -31,9 +31,13 @@ class PropsParams:
     min_games: int = 3
     minutes_bin: float = 4.0
     min_minutes_sd: float = 4.0
+    dispersion_scale: float = 1.0   # C5a: x the negative-binomial size per stat (higher = narrower counts)
 
     def as_dict(self):
-        return asdict(self)
+        d = asdict(self)
+        if d["dispersion_scale"] == 1.0:
+            del d["dispersion_scale"]     # keeps pre-C5a version ids (and frozen forecast ids) unchanged
+        return d
 
     def version_id(self, league_id="NBA"):
         digest = hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:10]
@@ -95,7 +99,7 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
     norm = sum(weights)
     pmf = [0.0] * (MAX_COUNT[stat] + 1)
     for minutes_bin, w in zip(bins, weights):
-        for k, p in enumerate(_nb_pmf(rate * minutes_bin, DISPERSION[stat], MAX_COUNT[stat])):
+        for k, p in enumerate(_nb_pmf(rate * minutes_bin, DISPERSION[stat] * params.dispersion_scale, MAX_COUNT[stat])):
             pmf[k] += p * w / norm
     total = sum(pmf)
     pmf = tuple(max(0.0, p) / total for p in pmf)
