@@ -17,8 +17,8 @@ from .props import PropsParams, STATS, predict_player
 from .trainer import data_hash, split
 
 SAMPLE_EVERY = 4
-GRID = {"prior_minutes": (100.0, 200.0, 400.0), "min_minutes_sd": (3.0, 5.0),
-        "dispersion_scale": (0.6, 1.0, 1.6)}
+GRID = {"prior_minutes": (40.0, 70.0, 100.0), "min_minutes_sd": (5.0, 7.0, 9.0),
+        "dispersion_scale": (0.35, 0.45, 0.6)}      # C1b: widened past the C5a edges (100 / 5 / 0.6)
 EPS = 1e-9
 
 

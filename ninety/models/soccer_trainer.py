@@ -20,8 +20,8 @@ from .soccer import SoccerParams, outcome_probs, regulation, replay
 SCORED = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
 WARMUP_SHARE, LOCKED_SHARE = 0.15, 0.20
 MIN_SCORED = 300
-GRID = {"lr": (0.02, 0.04, 0.06, 0.08), "home_edge": (0.1, 0.2, 0.3), "carry_over": (0.5, 0.7, 0.9),
-        "league_lr": (0.0, 0.02, 0.05), "base_lr": (0.005, 0.01, 0.02)}
+GRID = {"lr": (0.03, 0.04, 0.05), "home_edge": (0.15, 0.2, 0.25), "carry_over": (0.8, 0.9, 1.0),
+        "league_lr": (0.0, 0.01), "base_lr": (0.02, 0.03, 0.05)}   # C1b: around the C8a choice, past its edges
 EPS = 1e-12
 
 
