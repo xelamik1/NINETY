@@ -30,6 +30,7 @@ LINEUP_FROM = timedelta(minutes=90)
 REFORECAST = (("t60", timedelta(minutes=75)), ("t15", timedelta(minutes=20)))
 PROJECT_INSIDE = timedelta(minutes=15)
 SETTLE_AFTER, CATCHUP_AFTER = 6, 7
+SOCCER_LINEUP_FROM = timedelta(minutes=75)    # = sports/soccer/lineups.LINEUP_FROM
 LOCK_STALE = timedelta(minutes=30)
 SOCCER = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
 CATCHUP = (("MLS", "2026"), ("LIGUE1", "2025-26"), ("ELITESERIEN", "2026"))
@@ -114,11 +115,28 @@ def default_actions(settings):
         for comp, season in CATCHUP:
             soccer_backfill.run_season(store, run, comp, season, max_requests=40, delay=1.0)
 
+    def todays_soccer(store, day):
+        """Today's soccer matches from the local copy (the soccer windows keep them fresh; no extra pulls)."""
+        from ..store.cache import cached_rows
+        out = []
+        for comp in SOCCER:
+            latest = {}
+            for g in cached_rows(store, "games", {"league_id": comp}):
+                latest[g["game_id"]] = g
+            out += [g for g in latest.values()
+                    if to_eastern(datetime.fromisoformat(g["scheduled_at"].replace("Z", "+00:00"))).date().isoformat() == day]
+        return out
+
     def todays_games(store, run, day, now):
-        return slate.pull(store, run, day, now=now, standings=False)
+        return slate.pull(store, run, day, now=now, standings=False) + todays_soccer(store, day)
+
+    def soccer_lineups(store, run, day, now):
+        from ..sports.soccer import lineups as soccer_lineups_mod
+        soccer_lineups_mod.poll(store, run, todays_soccer(store, day), now=now)
 
     return {"nba_window": nba_window, "soccer_window": soccer_window, "lineup_poll": lineup_poll,
-            "reforecast": reforecast, "settle": settle_day, "catchup": catchup, "todays_games": todays_games}
+            "reforecast": reforecast, "settle": settle_day, "catchup": catchup, "todays_games": todays_games,
+            "soccer_lineups": soccer_lineups}
 
 
 def plan(now, games, done):
@@ -136,6 +154,10 @@ def plan(now, games, done):
         if g.get("status") != "scheduled":
             continue
         tip = _instant(g["scheduled_at"])
+        if g.get("league_id", "NBA") != "NBA":                  # soccer: starting XIs only (A5)
+            if tip - SOCCER_LINEUP_FROM <= now < tip:
+                due.append(("soccer_lineups", None, {}))
+            continue
         if tip - LINEUP_FROM <= now < tip:
             due.append(("lineup_poll", None, {"game_id": g["game_id"]}))
         for label, before in REFORECAST:
@@ -184,15 +206,15 @@ def tick(store, run, settings, now=None, root="runtime", actions=None, dry_run=F
             run.error(f"autopilot: today's games failed ({type(exc).__name__}: {str(exc)[:120]})")
             games = []
         due = plan(now, games, state["done"])
-        polled = False
+        polled = set()
         for job, key, extra in due:
+            if job in ("lineup_poll", "soccer_lineups"):
+                if job in polled:
+                    continue                           # one poll covers every game of the day
+                polled.add(job)
             if dry_run:
                 report.append((job, "due"))
                 continue
-            if job == "lineup_poll":
-                if polled:
-                    continue                           # one poll covers every game of the day
-                polled = True
             try:
                 if job == "lineup_poll":
                     saved = state.setdefault("lineups", {}).setdefault(day, {})
