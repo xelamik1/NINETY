@@ -195,13 +195,19 @@ def review_row(forecast, result, game, at_tip, corrected, lines=None):
     z = z_score(forecast, result, game)
     metrics = {"role": (forecast.get("inputs") or {}).get("role"), "z": None if z is None else round(z, 3),
                "horizon": forecast["horizon"], "market_type": forecast["market_type"]}
+    error_class = classify(forecast, result, outcome, p_outcome, z, at_tip, corrected, minutes)
+    if error_class == "data":
+        # the label stays "data" (inputs were missing), but also record what the result says about the
+        # model itself, so missing starters don't hide every model / luck signal
+        complete = dict(forecast, missing=[])
+        metrics["class_if_inputs_complete"] = classify(complete, result, outcome, p_outcome, z, at_tip, corrected, minutes)
     return {"review_id": "review:" + _hash([forecast["forecast_id"], result["id"], REVIEWER])[:32],
             "forecast_id": forecast["forecast_id"], "result_id": result["id"], "outcome": outcome,
             "probability_of_outcome": None if p_outcome is None else round(p_outcome, 6),
             "log_loss": round(-math.log(min(max(p_outcome, 1e-12), 1.0)), 6) if scored else None,
             "brier": round((forecast["probability"] - y) ** 2, 6) if scored else None,
             "crps": None,
-            "error_class": classify(forecast, result, outcome, p_outcome, z, at_tip, corrected, minutes),
+            "error_class": error_class,
             "metrics": metrics, "reviewer_version": REVIEWER}
 
 

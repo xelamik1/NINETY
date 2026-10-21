@@ -139,3 +139,17 @@ class ConcurrentResultTest(unittest.TestCase):
             self.assertEqual(len(store.select("results")), 1)
         finally:
             store.close()
+
+
+class ModelClassBehindDataTest(unittest.TestCase):
+    def test_data_review_also_records_model_class(self):
+        from ninety.run import settle
+        game = {"game_id": "g", "home_id": "nba:team:NYK", "away_id": "nba:team:PHI"}
+        result = {"id": "result:g:x", "status": "final", "home_score": 100, "away_score": 106}
+        f = {"forecast_id": "fc:1", "market_type": "moneyline", "selection": "nba:team:NYK", "line": None,
+             "probability": 0.627, "push_probability": None, "horizon": "pregame_t15",
+             "missing": ["home: starters unknown"], "inputs": {"role": "published", "availability": {}},
+             "distribution": {"home_mean": 116.0, "away_mean": 112.0, "total_sd": 18.5, "margin_sd": 14.3}}
+        row = settle.review_row(f, result, game, {}, False)
+        self.assertEqual(row["error_class"], "data")
+        self.assertEqual(row["metrics"]["class_if_inputs_complete"], "variance")     # z = (-6 - 4) / 14.3 = -0.7
