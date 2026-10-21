@@ -58,6 +58,14 @@ def recent_runs(ctx, args):
     return "\n".join(lines)
 
 
+@command("storage", "How full the brain is, how fast it grows, and days left on the free plan.", [])
+def storage_cmd(ctx, args):
+    from .run import storage
+    report = storage.check(ctx.store)
+    ctx.run.count("db_mb", round(report["bytes"] / 1024 / 1024))
+    return storage.describe(report)
+
+
 @command("load-rosters", "Load current NBA rosters (who plays where now, incl. players with no games yet).", [])
 def load_rosters(ctx, args):
     from .sports.nba import rosters

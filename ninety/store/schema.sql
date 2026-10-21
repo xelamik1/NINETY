@@ -12,6 +12,16 @@ begin
   raise exception 'append-only table %: % is not allowed', tg_table_name, tg_op;
 end $$;
 
+-- Storage watch (C11): database and per-table sizes in bytes, for `python -m ninety storage`.
+create or replace function public.storage_report() returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'database_bytes', pg_catalog.pg_database_size(current_database()),
+    'tables', (select jsonb_object_agg(relname, pg_catalog.pg_total_relation_size(relid))
+               from pg_catalog.pg_stat_user_tables where schemaname = 'public'));
+$$;
+revoke execute on function public.storage_report() from public, anon, authenticated;
+
 -- Allows UPDATE only when every column except the listed mutable ones is unchanged.
 create or replace function public.only_mutable_columns() returns trigger
 language plpgsql set search_path = '' as $$

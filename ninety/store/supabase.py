@@ -140,6 +140,13 @@ class SupabaseStore(Store):
     def _update(self, table_name, key, changes):
         self._call("PATCH", table_name, self._filters(table_name, key), body=changes, prefer="return=minimal")
 
+    def storage_report(self):
+        """-> {"database_bytes": int, "tables": {name: bytes}} via the storage_report() SQL function."""
+        report = self._call("POST", "rpc/storage_report", body={})
+        if not isinstance(report, dict) or not isinstance(report.get("database_bytes"), int):
+            raise StoreError("storage_report returned an unexpected shape")
+        return report
+
     def _select(self, table_name, where, order_by, descending, limit, offset=0, newer_than=None):
         query = self._filters(table_name, where)
         if newer_than:
