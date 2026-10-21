@@ -138,13 +138,17 @@ def project(store, run, game, team_id, observed_at):
     logs = store.select("player_game_logs", {"game_id": prev["game_id"], "team_id": team_id}, limit=100)
     last_starters = {r["player_id"] for r in logs if r["starter"] is True}
     out, snapshot = _ruled_out(store, team_id, now)
-    keep = sorted(last_starters - out)
+    # a starter who has since moved to another team (roster seen by now) is not projected
+    known = store.get_many("players", sorted(last_starters))
+    moved = sorted(pid for pid, p in known.items() if p.get("last_team_id") not in (None, team_id)
+                   and p.get("last_seen_at") and _instant(p["last_seen_at"]) <= now)
+    keep = sorted(last_starters - out - set(moved))
     removed = sorted(last_starters & out)
     rows = [{"id": f"avail:proj:{game['game_id']}:{team_id}:{pid}:{observed_at}", "league_id": "NBA",
              "game_id": game["game_id"], "player_id": pid, "team_id": team_id, "status": PROJECTED,
-             "detail": "previous game's starters minus Out/Doubtful", "source": PROJECTION_SOURCE,
+             "detail": "previous game's starters minus Out/Doubtful and players now on another team", "source": PROJECTION_SOURCE,
              "source_published_at": None, "observed_at": observed_at,
-             "raw": {"based_on_game": prev["game_id"], "removed_out_or_doubtful": removed,
+             "raw": {"based_on_game": prev["game_id"], "removed_out_or_doubtful": removed, "removed_moved_team": moved,
                      "injury_snapshot": snapshot, "count": len(keep), "complete": len(keep) == 5}}
             for pid in keep]
     if rows:

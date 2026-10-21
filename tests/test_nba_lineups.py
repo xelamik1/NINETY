@@ -170,6 +170,16 @@ class LineupDayTest(unittest.TestCase):
                  "status": "out", "source": "espn_unofficial", "observed_at": snap}])
         return ids
 
+    def test_projection_drops_player_now_on_another_team(self):
+        ids = self.seed_previous_game()
+        seen = (TIP - timedelta(hours=10)).isoformat()                 # roster pulled this morning
+        self.store.upsert("players", {"player_id": ids[1], "league_id": "NBA", "name": ids[1],
+                                      "last_team_id": "nba:team:CHI", "last_seen_at": seen})
+        self.poll(5)
+        self.assertEqual(self.starters("SAC", lineups.PROJECTED), {ids[0], ids[2], ids[3], ids[4]})
+        row = self.store.select("availability", {"status": lineups.PROJECTED, "team_id": "nba:team:SAC"}, limit=1)[0]
+        self.assertEqual(row["raw"]["removed_moved_team"], [ids[1]])
+
     def test_projection_at_cutoff_removes_out_players_and_never_fills_in(self):
         ids = self.seed_previous_game(out_player=2)
         self.poll(30)                                  # not published, before cutoff: no projection yet
