@@ -15,6 +15,7 @@ from ..sports.nba import teams
 from . import value
 
 MAX_TOKENS = 700
+MAX_REST_DAYS = 14
 
 
 def _name(team_or_side):
@@ -40,7 +41,7 @@ def metrics_for(row, game, dist, win, packet, price):
             m["expected_margin_plus_handicap"] = {"value": round(margin + row["line"], 2), "kind": "points"}
     for side in ("home", "away"):
         rest = packet["rest_days"].get(game[f"{side}_id"])
-        if rest is not None:
+        if rest is not None and rest <= MAX_REST_DAYS:      # the summer break is not "rest" worth explaining
             m[f"rest_days_{side}"] = {"value": rest, "kind": "count"}
     if price and price.get("best"):
         best = price["best"]

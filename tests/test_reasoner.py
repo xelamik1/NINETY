@@ -106,3 +106,16 @@ class ReasonerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OffseasonRestTest(unittest.TestCase):
+    def test_summer_break_not_sent_as_rest(self):
+        from ninety.run import reason
+        row = {"probability": 0.6, "line": None, "market_type": "moneyline", "selection": "nba:team:LAL"}
+        game = {"home_id": "nba:team:LAL", "away_id": "nba:team:GSW"}
+        dist = {"p_home": 0.6, "total": 220.0, "margin": 4.0, "total_sd": 18.0, "margin_sd": 14.0}
+        win = type("W", (), {"home": 0.6})()
+        m = reason.metrics_for(row, game, dist, win, {"rest_days": {"nba:team:LAL": 192, "nba:team:GSW": 1}}, None)
+        self.assertNotIn("rest_days_home", m)
+        self.assertEqual(m["rest_days_away"]["value"], 1)
+
