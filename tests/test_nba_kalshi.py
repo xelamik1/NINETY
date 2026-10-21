@@ -74,6 +74,13 @@ class SnapshotRowTest(unittest.TestCase):
         self.assertEqual((r["market_type"], r["selection"], r["line"]), ("total", "over", 242.5))
         self.assertEqual(r["rules"]["yes_means"], "total points > line")
 
+    def test_team_total(self):
+        r = self.row(market("KXNBATEAMTOTAL", "SASPHX-PHX117"))
+        self.assertEqual((r["market_type"], r["selection"], r["line"]), ("team_total", "nba:team:PHX|over", 116.5))
+        self.assertEqual((r["match_status"], r["rules"]["yes_means"]), ("matched", "team points > line"))
+        r = self.row(market("KXNBATEAMTOTAL", "SASPHX-SAS112"))
+        self.assertEqual(r["selection"], "nba:team:SAS|over")
+
     def test_spread(self):
         r = self.row(market("KXNBASPREAD", "SASPHX-SAS9"))
         self.assertEqual((r["market_type"], r["selection"], r["line"]), ("spread", "nba:team:SAS", 8.5))
@@ -138,9 +145,9 @@ class PullTest(unittest.TestCase):
 
     def test_only_requested_date_and_all_series(self):
         run, rows = self.pull(fetcher())
-        self.assertEqual(len(rows), 4 + 5 + 5)         # 26OCT20 markets skipped
-        self.assertEqual(run.counts["prices_matched"], 14)
-        self.assertEqual(len(self.store.select("price_snapshots", limit=100)), 14)
+        self.assertEqual(len(rows), 4 + 5 + 5 + 2)     # 26OCT20 markets skipped; + 2 team totals
+        self.assertEqual(run.counts["prices_matched"], 16)
+        self.assertEqual(len(self.store.select("price_snapshots", limit=100)), 16)
 
     def test_cursor_paging(self):
         fetch = fetcher(pages=True)
@@ -151,12 +158,12 @@ class PullTest(unittest.TestCase):
     def test_two_snapshots_kept(self):
         self.pull(fetcher())
         self.pull(fetcher(), now=datetime(2026, 10, 10, 18, 0, tzinfo=timezone.utc))
-        self.assertEqual(len(self.store.select("price_snapshots", limit=100)), 28)
+        self.assertEqual(len(self.store.select("price_snapshots", limit=100)), 32)
 
     def test_venue_failure_reported(self):
         run, rows = self.pull(fetcher(status="rate_limited"))
         self.assertEqual(rows, [])
-        self.assertEqual(sum("rate_limited" in e for e in run.errors), 3)
+        self.assertEqual(sum("rate_limited" in e for e in run.errors), len(kalshi.SERIES))
 
 
 if __name__ == "__main__":

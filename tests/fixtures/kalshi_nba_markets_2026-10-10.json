@@ -356,5 +356,51 @@
    "rules_primary": "If Toronto wins by more than 7.5 points in the Los Angeles C vs Toronto Pro Basketball game originally scheduled for Oct 10, 2026, then the market resolves to Yes.",
    "yes_sub_title": "Toronto wins by over 7.5 points"
   }
+ ],
+ "KXNBATEAMTOTAL": [
+  {
+   "ticker": "KXNBATEAMTOTAL-26OCT10SASPHX-PHX117",
+   "event_ticker": "KXNBATEAMTOTAL-26OCT10SASPHX",
+   "title": "PHX over 116.5 points scored",
+   "status": "active",
+   "strike_type": "greater",
+   "floor_strike": 116.5,
+   "yes_bid_dollars": "0.1200",
+   "yes_ask_dollars": "0.4800",
+   "yes_bid_size_fp": "250.00",
+   "yes_ask_size_fp": "1.00",
+   "no_bid_dollars": "0.5200",
+   "no_ask_dollars": "0.8800",
+   "last_price_dollars": "0.0000",
+   "volume_fp": "0.00",
+   "open_interest_fp": "0.00",
+   "updated_time": "2026-10-09T19:53:23.664193Z",
+   "close_time": "2026-10-13T02:30:00Z",
+   "can_close_early": true,
+   "rules_primary": "If over 242.5 total points are scored in the San Antonio vs Phoenix Pro Basketball game originally scheduled for Oct 10, 2026, then the market resolves to Yes.",
+   "yes_sub_title": "Over 242.5 points"
+  },
+  {
+   "ticker": "KXNBATEAMTOTAL-26OCT10SASPHX-SAS112",
+   "event_ticker": "KXNBATEAMTOTAL-26OCT10SASPHX",
+   "title": "SAS over 111.5 points scored",
+   "status": "active",
+   "strike_type": "greater",
+   "floor_strike": 111.5,
+   "yes_bid_dollars": "0.1200",
+   "yes_ask_dollars": "0.4800",
+   "yes_bid_size_fp": "250.00",
+   "yes_ask_size_fp": "1.00",
+   "no_bid_dollars": "0.5200",
+   "no_ask_dollars": "0.8800",
+   "last_price_dollars": "0.0000",
+   "volume_fp": "0.00",
+   "open_interest_fp": "0.00",
+   "updated_time": "2026-10-09T19:53:23.664193Z",
+   "close_time": "2026-10-13T02:30:00Z",
+   "can_close_early": true,
+   "rules_primary": "If over 242.5 total points are scored in the San Antonio vs Phoenix Pro Basketball game originally scheduled for Oct 10, 2026, then the market resolves to Yes.",
+   "yes_sub_title": "Over 242.5 points"
+  }
  ]
 }

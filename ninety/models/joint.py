@@ -54,6 +54,13 @@ class ScoreGrid:
         push = sum(p for (h, a), p in self.cells.items() if sign * (h - a) + line == 0)
         return cover, 1.0 - cover - push, push
 
+    def team_total(self, side, line):
+        """Points scored by one team ('home'/'away') vs `line` -> (over, under, push)."""
+        pick = (lambda h, a: h) if side == "home" else (lambda h, a: a)
+        over = sum(p for (h, a), p in self.cells.items() if pick(h, a) > line)
+        push = sum(p for (h, a), p in self.cells.items() if pick(h, a) == line)
+        return over, 1.0 - over - push, push
+
     def mean_total(self):
         return sum((h + a) * p for (h, a), p in self.cells.items())
 
