@@ -111,13 +111,17 @@ def _stat_value(stats, stat):
     return None if any(v is None for v in parts) else sum(parts)
 
 
+ROSTER_FRESH = timedelta(days=21)
+
+
 def roster_as_of(players, cutoff):
-    """{player_id: team_id} from players rows whose latest observed team was seen by `cutoff`.
-    A row last seen AFTER the cutoff tells us nothing about then, so it is left out (no leak)."""
+    """{player_id: team_id} = who is on which team at `cutoff`: players rows whose latest observed team
+    (daily roster pull or box score) was seen within ROSTER_FRESH before it. A row last seen AFTER the
+    cutoff tells us nothing about then (no leak); one not seen for weeks = released / unsigned."""
     out = {}
     for p in players or []:
         seen = p.get("last_seen_at")
-        if p.get("last_team_id") and seen and _instant(seen) <= cutoff:
+        if p.get("last_team_id") and seen and cutoff - ROSTER_FRESH <= _instant(seen) <= cutoff:
             out[p["player_id"]] = p["last_team_id"]
     return out
 
@@ -125,15 +129,15 @@ def roster_as_of(players, cutoff):
 def player_histories(history, by_game, team_id, roster=None):
     """-> ({player_id: [ {game_id, minutes, did_not_play, stats{pts..pra}} ... newest last ]}, recent game ids)
 
-    roster ({player_id: team_id} known by the cutoff, see roster_as_of): players now on another team are
-    dropped, and players now on this team with no rows for it (trade, signing) use their own last games
-    for their previous team. Without roster info: the team's recent sheets only (as before)."""
+    roster ({player_id: team_id} at the cutoff, see roster_as_of): if it lists this team, its players are
+    exactly the candidates (moved / released players out); one with no rows for this team (trade,
+    signing) uses his own last games for his previous team. Without it: the team's recent sheets."""
     team_games = [g["game_id"] for g in history if team_id in (g["home_id"], g["away_id"])][-RECENT_GAMES:]
     rotation = {r["player_id"] for gid in team_games[-ROTATION_GAMES:] for r in by_game.get(gid, [])
                 if r["team_id"] == team_id}
-    if roster:
-        rotation = {pid for pid in rotation if roster.get(pid, team_id) == team_id}
-        rotation |= {pid for pid, t in roster.items() if t == team_id}
+    current = {pid for pid, t in (roster or {}).items() if t == team_id}
+    if current:
+        rotation = current            # the team's roster is known: exactly its players (moved/released ones out)
     players = {}
     for gid in team_games:
         rows = {r["player_id"]: r for r in by_game.get(gid, []) if r["team_id"] == team_id}

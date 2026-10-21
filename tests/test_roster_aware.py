@@ -41,7 +41,13 @@ class RosterAwareTest(unittest.TestCase):
         players = [{"player_id": "mover", "last_team_id": "C", "last_seen_at": "2026-10-22T10:00:00+00:00"},
                    {"player_id": "stay", "last_team_id": "A", "last_seen_at": "2026-10-21T11:00:00Z"},
                    {"player_id": "x", "last_team_id": None, "last_seen_at": "2026-10-21T11:00:00Z"}]
-        self.assertEqual(nba.roster_as_of(players, CUTOFF), {"stay": "A"})
+        players.append({"player_id": "cut", "last_team_id": "A", "last_seen_at": "2026-04-10T02:00:00Z"})
+        self.assertEqual(nba.roster_as_of(players, CUTOFF), {"stay": "A"})     # mover: after cutoff; cut: stale
+
+    def test_released_player_dropped_when_roster_known(self):
+        hist, by_game = games()
+        a, _ = nba.player_histories(hist, by_game, "A", {"stay": "A", "other": "B"})   # mover on no roster
+        self.assertEqual(set(a), {"stay"})
 
 
 if __name__ == "__main__":
