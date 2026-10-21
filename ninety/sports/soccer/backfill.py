@@ -96,13 +96,14 @@ def summary(progress, budget):
 
 
 def run_players(store, run, competition, season, root="runtime", max_requests=300, delay=1.0,
-                fetch=providers.fetch_json, sleep=time.sleep, now=None):
+                fetch=providers.fetch_json, sleep=time.sleep, now=None, team_stats_only=False):
     """Player lines for a competition-season's STORED final matches (run the match backfill first).
     One summary request per match; progress file remembers finished matches, so it resumes."""
     from . import boxscore
     if competition not in SEASONS or season not in SEASONS[competition]:
         raise ValueError(f"unknown {competition} season {season}")
-    path = progress_path(root, store.backend, season).with_name(f"{competition}-{season}-players.json")
+    what = "teamstats" if team_stats_only else "players"           # B12: corners etc. have their own progress
+    path = progress_path(root, store.backend, season).with_name(f"{competition}-{season}-{what}.json")
     progress = load_progress(path)
     latest = {}
     for g in store.select_all("games", {"league_id": competition}, order_by="observed_at"):
@@ -117,7 +118,8 @@ def run_players(store, run, competition, season, root="runtime", max_requests=30
             continue
         if budget.left < 1:
             break
-        outcome = boxscore.pull(store, run, competition, [game], fetch=budget, now=now, cache=cache)
+        outcome = (boxscore.pull_team_stats(store, run, competition, [game], fetch=budget, now=now) if team_stats_only
+                   else boxscore.pull(store, run, competition, [game], fetch=budget, now=now, cache=cache))
         if outcome["stored"]:
             progress["done"][game["game_id"]] = {"games": 1}
             save_progress(path, progress)

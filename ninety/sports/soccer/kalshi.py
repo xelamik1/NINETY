@@ -23,8 +23,9 @@ from ..nba.kalshi import MONTHS, _price, fetch_open_markets
 from . import clubs
 from ..prices import store_changed
 
-KINDS = {"GAME": "1x2", "TOTAL": "total", "BTTS": "btts", "SPREAD": "spread"}
-_EVENT = re.compile(r"^(KX[A-Z0-9]+?)(GAME|TOTAL|BTTS|SPREAD)-(\d{2})([A-Z]{3})(\d{2})([A-Z0-9]{4,10})$")
+KINDS = {"GAME": "1x2", "TOTAL": "total", "BTTS": "btts", "SPREAD": "spread",
+         "CORNERS": "corners_total"}     # B12: "9+ total corners", whole match INCLUDING extra time (Kalshi rules)
+_EVENT = re.compile(r"^(KX[A-Z0-9]+?)(GAME|TOTAL|BTTS|SPREAD|CORNERS)-(\d{2})([A-Z]{3})(\d{2})([A-Z0-9]{4,10})$")
 
 
 def series_for(competition):
@@ -81,13 +82,17 @@ def snapshot_row(market, competition, games, observed_at):
                 selection = "over" if market.get("strike_type") == "greater" else None
             elif market_type == "btts":
                 selection = "btts_yes" if suffix == "BTTS" else None
+            elif market_type == "corners_total":
+                selection = "over" if market.get("strike_type") in ("greater_or_equal", "greater") else None
             elif market_type == "spread":
                 selection = clubs.resolve_kalshi(competition, re.sub(r"\d+$", "", suffix))
             if selection not in ("draw", "over", "btts_yes", home_id, away_id):
                 game, selection, reason = None, None, "YES side not understood"
             else:
                 status = "matched"
-    line = market.get("floor_strike") if market_type in ("total", "spread") else None
+    line = market.get("floor_strike") if market_type in ("total", "spread", "corners_total") else None
+    if market_type == "corners_total" and isinstance(line, (int, float)) and market.get("strike_type") == "greater_or_equal":
+        line = line - 0.5                     # "9+" = over 8.5
     yes_bid = _price(market.get("yes_bid_dollars"), market.get("yes_bid_size_fp"))
     yes_ask = _price(market.get("yes_ask_dollars"), market.get("yes_ask_size_fp"))
     content = {

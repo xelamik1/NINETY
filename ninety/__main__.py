@@ -561,16 +561,18 @@ def serve_command(ctx, args):
          [(("--league",), {"required": True, "choices": SOCCER, "help": "competition"}),
           (("--season",), {"required": True, "help": "2024-25 or 2025-26 (MLS: 2025 or 2026)"}),
           (("--max-requests",), {"type": int, "default": 300, "help": "ESPN requests this run (1-3000)"}),
-          (("--delay",), {"type": float, "default": 1.0, "help": "seconds between requests (0.5-10)"})])
+          (("--delay",), {"type": float, "default": 1.0, "help": "seconds between requests (0.5-10)"}),
+          (("--team-stats",), {"action": "store_true", "help": "only team stats (corners, shots) for matches already done"})])
 def backfill_soccer_players(ctx, args):
     from .sports.soccer import backfill as soccer_backfill
     if not 1 <= args.max_requests <= 3000 or not 0.5 <= args.delay <= 10:
         raise ValueError("--max-requests 1-3000, --delay 0.5-10")
     r = soccer_backfill.run_players(ctx.store, ctx.run, args.league, args.season,
-                                    max_requests=args.max_requests, delay=args.delay)
+                                    max_requests=args.max_requests, delay=args.delay, team_stats_only=args.team_stats)
     c = ctx.run.counts
-    return (f"{args.league} {args.season} players: {r['done']}/{r['matches']} matches, "
-            f"{c.get('player_lines_new', 0)} new lines; {r['requests_used']} requests. "
+    what = "team stats" if args.team_stats else "players"
+    return (f"{args.league} {args.season} {what}: {r['done']}/{r['matches']} matches, "
+            f"{c.get('team_stats_new' if args.team_stats else 'player_lines_new', 0)} new rows; {r['requests_used']} requests. "
             + ("COMPLETE." if r["complete"] else "Run again to continue."))
 
 
@@ -582,7 +584,7 @@ def _fmt_metrics(name, m):
 
 
 @command("train", "Fit a model's settings on past games (time-ordered) and save it as a challenger.",
-         [(("--kind",), {"default": "elo", "choices": ["elo", "totals", "soccer", "props"], "help": "which model"}),
+         [(("--kind",), {"default": "elo", "choices": ["elo", "totals", "soccer", "props", "corners"], "help": "which model"}),
           (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league (soccer: all competitions)"})])
 def train_command(ctx, args):
     from .models import trainer
@@ -592,6 +594,8 @@ def train_command(ctx, args):
         return _train_soccer(ctx)
     if args.kind == "props":
         return _train_props(ctx)
+    if args.kind == "corners":
+        return _train_corners(ctx)
     version_id, r = trainer.run_training(ctx.store, ctx.run)
     b = r["blocks"]
     lines = [f"Trained {args.kind} on {r['games']} games ({r['first_game'][:10]} to {r['last_game'][:10]}); "
@@ -670,6 +674,27 @@ def _train_totals(ctx):
     if r.get("edge_of_grid"):
         lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")
     lines.append(f"Saved as challenger {version_id}.")
+    return "\n".join(lines)
+
+
+def _train_corners(ctx):
+    from .models import corners_trainer
+    versions, r = corners_trainer.run_training(ctx.store, ctx.run)
+    fmt = lambda name, m: (f"  {name:<28} n={m['n']:<5} log loss {m['log_loss']:.4f}  "
+                           f"mean expected {m['mean_expected']:.2f} vs actual {m['mean_actual']:.2f} total corners")
+    verdict = lambda d: {"A better": "this model is better", "B better": "this model is WORSE",
+                         "not distinguishable": "not distinguishable yet"}.get(d.get("verdict"), "n/a")
+    pv, pb = r["paired"]["vs_default"], r["paired"]["vs_baseline"]
+    lines = [f"Trained corners on {r['matches_with_corners']} matches with corner counts ({r['grid_size']} settings tried).",
+             f"Chosen settings: {r['params']}",
+             fmt("dev (chosen on these)", r["dev"]), fmt("LOCKED: this model", r["locked"]),
+             fmt("LOCKED: default settings", r["default_locked"]), fmt("LOCKED: league average", r["baseline_locked"]),
+             f"  paired vs default: {pv.get('mean_difference', 0):+.4f} (±{pv.get('se', 0):.4f}) -> {verdict(pv)}",
+             f"  paired vs league average: {pb.get('mean_difference', 0):+.4f} (±{pb.get('se', 0):.4f}) -> {verdict(pb)}"]
+    if r["edge_of_grid"]:
+        lines.append(f"Warning: chosen {', '.join(r['edge_of_grid'])} at the edge of the search range.")
+    lines.append(f"Saved {len(versions)} challengers (one per competition). Alex decides; promote all with:")
+    lines.append(f"  python -m ninety promote --version {','.join(versions)} --approved-by Alex --confirm")
     return "\n".join(lines)
 
 

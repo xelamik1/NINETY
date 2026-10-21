@@ -140,6 +140,20 @@ create index if not exists pgl_game on public.player_game_logs (game_id);
 create index if not exists pgl_team on public.player_game_logs (team_id);
 create index if not exists pgl_team_created on public.player_game_logs (team_id, created_at);   -- cache sync (A7)
 
+-- One row per observation of a team's match stats (soccer: corners, shots, possession; B12).
+create table if not exists public.team_game_stats (
+  id text primary key,
+  game_id text not null,
+  team_id text not null references public.teams(team_id),
+  league_id text not null references public.leagues(league_id),
+  stats jsonb not null default '{}'::jsonb, -- {"corners": 8, "shots": 22, ...} missing key = unknown
+  source text not null,
+  observed_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists tgs_game on public.team_game_stats (game_id);
+create index if not exists tgs_league_created on public.team_game_stats (league_id, created_at);
+
 create table if not exists public.availability (
   id text primary key,
   league_id text not null references public.leagues(league_id),
@@ -395,7 +409,7 @@ declare t text;
 begin
   foreach t in array array['games','team_records','player_game_logs','availability',
                            'price_snapshots','results','ratings','forecasts','reviews',
-                           'ai_calls','links'] loop
+                           'ai_calls','links','team_game_stats'] loop
     execute format('create or replace trigger %I_append_only before update or delete on public.%I
                     for each row execute function public.forbid_change()', t, t);
   end loop;
@@ -424,7 +438,7 @@ begin
   foreach t in array array['leagues','teams','players','games','team_records','player_game_logs',
                            'availability','price_snapshots','results','model_versions','ratings',
                            'prompt_versions','forecasts','reviews','lessons','experiments','links',
-                           'runs','ai_calls'] loop
+                           'runs','ai_calls','team_game_stats'] loop
     execute format('alter table public.%I enable row level security', t);
   end loop;
 end $$;

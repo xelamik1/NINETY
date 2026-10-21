@@ -36,6 +36,33 @@ def kalshi_lines(store, game):
     return totals, spreads
 
 
+CORNER_LINES = (8.5, 9.5, 10.5)
+MIN_CORNER_MATCHES = 5          # each club needs this many matches with corner counts, else no corners forecast
+
+
+def corner_rows(store, game, packet, add):
+    """B12: total-corners rows at Kalshi's lines (else standard ones) from the corners plug-in."""
+    from ..models.corners import prob_at_least
+    known = {t: sum(1 for g in packet["history"] if t in (g["home_id"], g["away_id"]) and g["game_id"] in packet["corners"])
+             for t in (game["home_id"], game["away_id"])}
+    if min(known.values()) < MIN_CORNER_MATCHES:
+        return None
+    chosen = plugins.resolve(store, "soccer_corners", game["league_id"])
+    ensure_registered(store, chosen, game["league_id"])
+    dist = chosen["plugin"].predict(packet, chosen["params"], chosen["version_id"])
+    rows = store.select("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi", "market_type": "corners_total"},
+                        limit=200)
+    lines = sorted({r["line"] for r in rows if r["line"] is not None}) or list(CORNER_LINES)
+    pmf = list(dist.pmf)
+    distribution = {"start": 0, "probs": [round(p, 5) for p in pmf], "stat": "corners_total",
+                    "settles_on": "whole match incl. extra time (Kalshi)", "notes": list(dist.notes)}
+    for line in lines:
+        over = prob_at_least(pmf, int(line) + 1)
+        add("corners_total", "over", float(line), over, None, chosen, distribution)
+        add("corners_total", "under", float(line), 1 - over, None, chosen, distribution)
+    return dist
+
+
 def forecast_game(store, game, now, run_id, observations=None, context=None):
     packet = game_packet(store, game, now, observations)
     chosen = plugins.resolve(store, "soccer_poisson", game["league_id"])
@@ -55,13 +82,19 @@ def forecast_game(store, game, now, run_id, observations=None, context=None):
                     "settles_on": "90 minutes"}
     rows = []
 
-    def add(market, selection, line, probability, push=None):
-        key = [game["game_id"], market, selection, line, chosen["version_id"], horizon, inputs_hash]
+    def add(market, selection, line, probability, push=None, model=None, dist_json=None):
+        model = model or chosen
+        row_inputs = inputs if model is chosen else {**inputs, "model_version": model["version_id"],
+                                                     "model_status": model["status"],
+                                                     "corner_matches": len(packet["corners"])}
+        row_hash = inputs_hash if model is chosen else _hash({k: v for k, v in row_inputs.items() if k != "cutoff"})
+        key = [game["game_id"], market, selection, line, model["version_id"], horizon, row_hash]
         rows.append({"forecast_id": "fc:" + _hash(key)[:32], "run_id": run_id, "game_id": game["game_id"],
                      "league_id": game["league_id"], "horizon": horizon, "market_type": market, "selection": selection,
                      "player_id": None, "line": line, "probability": round(min(max(probability, 0.0), 1.0), 6),
-                     "push_probability": None if push is None else round(push, 6), "distribution": distribution,
-                     "model_version": chosen["version_id"], "inputs": inputs, "inputs_hash": inputs_hash,
+                     "push_probability": None if push is None else round(push, 6),
+                     "distribution": dist_json or distribution,
+                     "model_version": model["version_id"], "inputs": row_inputs, "inputs_hash": row_hash,
                      "missing": packet["missing"], "decision": "research", "pass_reasons": [],
                      "cutoff_at": packet["cutoff"], "made_at": now.isoformat(), "scheduled_at": game["scheduled_at"]})
     home, draw, away = grid.one_x_two()
@@ -80,6 +113,7 @@ def forecast_game(store, game, now, run_id, observations=None, context=None):
         side = "home" if team_id == game["home_id"] else "away"
         cover, _, push = grid.spread(side, -float(x))
         add("spread", team_id, -float(x), cover, push)
+    corner_rows(store, game, packet, add)
     return rows
 
 
