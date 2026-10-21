@@ -42,5 +42,20 @@ class TeamTotalTest(unittest.TestCase):
         self.assertEqual(settle.grade(dict(f, selection="nba:team:ATL|under", line=105.5), result, GAME)[0], "win")
 
 
+class NearestLinesTest(unittest.TestCase):
+    def test_keeps_lines_near_model_centre(self):
+        from ninety.run.forecast import nearest_lines
+        dist = ScoreDistribution(home_mean=116.0, away_mean=110.0, total_sd=18.5, margin_sd=14.3)   # total 226, margin +6
+        lines = {"total": [200.5 + 2 * i for i in range(29)],
+                 "spread": [("nba:team:ORL", x + 0.5) for x in range(0, 20)] + [("nba:team:ATL", x + 0.5) for x in range(0, 8)],
+                 "team_total": [("nba:team:ORL", 116.5)]}
+        kept = nearest_lines(lines, dist, GAME, keep=3)
+        self.assertEqual(kept["total"], [224.5, 226.5, 228.5])
+        self.assertEqual(kept["spread"], [("nba:team:ORL", 4.5), ("nba:team:ORL", 5.5), ("nba:team:ORL", 6.5)])
+        self.assertEqual(kept["team_total"], lines["team_total"])
+        dog = ScoreDistribution(home_mean=106.0, away_mean=112.0, total_sd=18.5, margin_sd=14.3)  # margin -6
+        self.assertEqual(nearest_lines(lines, dog, GAME, keep=2)["spread"], [("nba:team:ATL", 5.5), ("nba:team:ATL", 6.5)])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -107,6 +107,10 @@ def default_actions(settings):
 
     def catchup(store, run, day, now):
         rosters.pull(store, run, now=now)            # trades / signings / new players, once a day
+        from . import storage
+        report = storage.check(store, now=now)          # storage watch (C11), once a day
+        if report["warn"]:
+            run.error(storage.describe(report).replace("\n", " "))
         for comp, season in CATCHUP:
             soccer_backfill.run_season(store, run, comp, season, max_requests=40, delay=1.0)
 

@@ -25,6 +25,7 @@ from urllib.parse import urlencode
 from ... import providers
 from ...eastern import to_eastern
 from . import teams
+from ..prices import store_changed
 
 BASE = "https://external-api.kalshi.com/trade-api/v2/markets?"
 SERIES = {"KXNBAGAME": "moneyline", "KXNBATOTAL": "total", "KXNBASPREAD": "spread",
@@ -179,8 +180,7 @@ def pull(store, run, day, games, fetch=providers.fetch_json, now=None):
                 run.count("tickers_unrecognised", 1)
                 continue
             rows.append(snapshot_row(market, games, observed_at))
-    for i in range(0, len(rows), 400):
-        store.insert("price_snapshots", rows[i:i + 400])
+    store_changed(store, run, rows)
     for status in ("matched", "unmatched", "ambiguous"):
         n = sum(r["match_status"] == status for r in rows)
         if n:

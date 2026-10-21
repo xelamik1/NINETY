@@ -21,6 +21,7 @@ from ... import providers
 from ...eastern import to_eastern
 from ..nba.kalshi import MONTHS, _price, fetch_open_markets
 from . import clubs
+from ..prices import store_changed
 
 KINDS = {"GAME": "1x2", "TOTAL": "total", "BTTS": "btts", "SPREAD": "spread"}
 _EVENT = re.compile(r"^(KX[A-Z0-9]+?)(GAME|TOTAL|BTTS|SPREAD)-(\d{2})([A-Z]{3})(\d{2})([A-Z0-9]{4,10})$")
@@ -124,8 +125,7 @@ def pull(store, run, competition, day, games, fetch=providers.fetch_json, now=No
             if event is None or event["date"] != day:
                 continue
             rows.append(snapshot_row(market, competition, games, observed_at))
-    for i in range(0, len(rows), 400):
-        store.insert("price_snapshots", rows[i:i + 400])
+    store_changed(store, run, rows)
     for status in ("matched", "unmatched", "ambiguous"):
         n = sum(r["match_status"] == status for r in rows)
         if n:

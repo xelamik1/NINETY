@@ -137,6 +137,17 @@ class LocalStore(Store):
         sql, params = self._where(table_name, key)
         self.db.execute(f'UPDATE "{table_name}" SET {sets}{sql}', list(data.values()) + params)
 
+    def storage_report(self):
+        """Same shape as Supabase's: whole file size, and per-table bytes from SQLite's dbstat when available."""
+        page = self.db.execute("PRAGMA page_size").fetchone()[0]
+        pages = self.db.execute("PRAGMA page_count").fetchone()[0]
+        try:
+            rows = self.db.execute("SELECT name, SUM(pgsize) FROM dbstat GROUP BY name").fetchall()
+            sizes = {name: int(size) for name, size in rows if name in tables()}
+        except sqlite3.DatabaseError:
+            sizes = {}
+        return {"database_bytes": int(page * pages), "tables": sizes}
+
     def _select(self, table_name, where, order_by, descending, limit, offset=0, newer_than=None):
         sql, params = self._where(table_name, where)
         if newer_than:
