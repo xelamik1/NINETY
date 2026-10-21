@@ -81,6 +81,13 @@ def grade(forecast, result, game, player_stat=None):
             return "push", push_p
         hit = total > line if sel == "over" else total < line
         return ("win", p) if hit else ("loss", max(0.0, 1 - p - push_p))
+    if market == "team_total":
+        team_id, direction = sel.split("|")
+        points = hs if team_id == game["home_id"] else as_
+        if points == line:
+            return "push", push_p
+        hit = points > line if direction == "over" else points < line
+        return ("win", p) if hit else ("loss", max(0.0, 1 - p - push_p))
     if market.startswith("player_"):
         stat = player_stat.get(forecast["player_id"]) if player_stat else None
         if stat is None or stat == "unresolved":

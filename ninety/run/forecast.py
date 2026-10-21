@@ -53,13 +53,18 @@ def ensure_registered(store, chosen, league_id="NBA"):
         "metrics": {}, "status": "challenger"})
 
 
+TEAM_TOTAL_LINES = 5
+
+
 def market_lines(store, game):
-    """Kalshi total / spread lines stored for this game -> {"total": [...], "spread": [(team_id, line)]}."""
+    """Kalshi lines stored for this game -> {"total": [...], "spread": [(team_id, line)], "team_total": [(team_id, line)]}."""
     rows = store.select("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi",
                                             "match_status": "matched"}, limit=1000)
     totals = sorted({r["line"] for r in rows if r["market_type"] == "total" and r["line"] is not None})
     spreads = sorted({(r["selection"], r["line"]) for r in rows if r["market_type"] == "spread" and r["line"]})
-    return {"total": totals, "spread": spreads}
+    team_totals = sorted({(r["selection"].split("|")[0], r["line"]) for r in rows
+                          if r["market_type"] == "team_total" and r["line"] is not None and "|" in r["selection"]})
+    return {"total": totals, "spread": spreads, "team_total": team_totals}
 
 
 def standard_lines(dist):
@@ -132,6 +137,18 @@ def forecast_game(store, game, now, run_id, observations=None, log_rows=None, co
         side = "home" if team_id == game["home_id"] else "away"
         cover, _, push = grid.spread(side, handicap)
         add(totals_choice, "published", horizon, "spread", team_id, handicap, cover, push, summary)
+    # team totals: the 5 Kalshi lines nearest each team's expected points (Kalshi lists ~19 per team;
+    # storing all would cost ~80 rows a game), else three lines around it
+    means = {game["home_id"]: dist.home_mean, game["away_id"]: dist.away_mean}
+    team_lines = []
+    for team_id, mean in means.items():
+        listed = sorted((l for t, l in lines.get("team_total", []) if t == team_id), key=lambda l: (abs(l - mean), l))
+        team_lines += [(team_id, l) for l in sorted(listed[:TEAM_TOTAL_LINES])] or                       [(team_id, round(mean) + d + 0.5) for d in (-5, 0, 5)]
+    for team_id, line in team_lines:
+        side = "home" if team_id == game["home_id"] else "away"
+        over, under, push = grid.team_total(side, line)
+        add(totals_choice, "published", horizon, "team_total", f"{team_id}|over", float(line), over, push, summary)
+        add(totals_choice, "published", horizon, "team_total", f"{team_id}|under", float(line), under, push, summary)
     rows.extend(prop_rows(store, game, packet, horizon, now, run_id))
     return rows
 
