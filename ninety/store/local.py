@@ -137,8 +137,11 @@ class LocalStore(Store):
         sql, params = self._where(table_name, key)
         self.db.execute(f'UPDATE "{table_name}" SET {sets}{sql}', list(data.values()) + params)
 
-    def _select(self, table_name, where, order_by, descending, limit, offset=0):
+    def _select(self, table_name, where, order_by, descending, limit, offset=0, newer_than=None):
         sql, params = self._where(table_name, where)
+        if newer_than:
+            sql += (" AND " if sql else " WHERE ") + f'"{newer_than[0]}" > ?'
+            params.append(_utc(newer_than[1]))
         columns = [order_by] if isinstance(order_by, str) else list(order_by or [])
         direction = "DESC" if descending else "ASC"
         order = (" ORDER BY " + ", ".join(f'"{c}" {direction}' for c in columns)) if columns else ""

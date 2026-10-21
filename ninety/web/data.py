@@ -3,6 +3,7 @@ except picking the newest rows and sorting. Probabilities are the frozen model n
 from datetime import datetime, timedelta, timezone
 from ..eastern import to_eastern
 from ..run import value
+from ..store.cache import cached_rows
 
 TEAM_MARKETS = ("moneyline", "total", "spread", "1x2", "btts")
 
@@ -17,7 +18,7 @@ def _eastern_day(game):
 
 def latest_games(store, league, day):
     latest = {}
-    for g in store.select_all("games", {"league_id": league}, order_by="observed_at"):
+    for g in cached_rows(store, "games", {"league_id": league}):
         latest[g["game_id"]] = g
     return sorted([g for g in latest.values() if _eastern_day(g) == day], key=lambda g: g["scheduled_at"])
 

@@ -18,8 +18,10 @@ import hashlib
 import json
 from ..features.nba import game_packet
 from ..models import plugins
+from ..models.boxsums import league_log_rows
 from ..models.joint import grid_from
 from ..sports.nba import slate, teams
+from ..store.cache import cached_rows
 
 HORIZONS = ((timedelta(minutes=20), "pregame_t15"), (timedelta(minutes=75), "pregame_t60"),
             (timedelta(hours=4), "pregame_t180"))
@@ -189,8 +191,8 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
     explain: new main-line rows get a validated AI explanation (or the template) frozen with them."""
     now = now or datetime.now(timezone.utc)
     games = slate.pull(store, run, day, now=now, standings=False, **({"fetch": fetch} if fetch else {}))
-    observations = store.select_all("games", {"league_id": "NBA"}, order_by="observed_at")
-    log_rows = store.select_all("player_game_logs", order_by="observed_at")
+    observations = cached_rows(store, "games", {"league_id": "NBA"})
+    log_rows = league_log_rows(store, "NBA")
     all_rows, refused = [], []
     for game in games:
         if game["status"] != "scheduled" or now >= _instant(game["scheduled_at"]):

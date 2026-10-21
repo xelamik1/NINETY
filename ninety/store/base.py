@@ -196,9 +196,11 @@ class Store:
         table(table_name)
         return self._get(table_name, key)
 
-    def select(self, table_name, where=None, order_by=None, descending=False, limit=100, offset=0):
+    def select(self, table_name, where=None, order_by=None, descending=False, limit=100, offset=0, newer_than=None):
+        """newer_than=(column, timestamp): only rows with column strictly after it (incremental reads)."""
         spec = table(table_name)
         where = where or {}
+        self._check_newer(spec, newer_than)
         for column in list(where) + ([order_by] if order_by else []):
             if column not in spec.columns:
                 raise StoreError(f"unknown column {column} in {table_name}")
@@ -208,11 +210,12 @@ class Store:
             raise StoreError("offset must be a non-negative integer")
         if offset and not order_by:
             raise StoreError("paging needs order_by, or pages could overlap")
-        return self._select(table_name, where, order_by, descending, limit, offset)
+        return self._select(table_name, where, order_by, descending, limit, offset, newer_than)
 
-    def select_all(self, table_name, where=None, order_by=None, page=1000, max_rows=200_000):
+    def select_all(self, table_name, where=None, order_by=None, page=1000, max_rows=200_000, newer_than=None):
         """Every matching row, page by page. The primary key breaks ties so pages never overlap."""
         spec = table(table_name)
+        self._check_newer(spec, newer_than)
         if order_by not in spec.columns:
             raise StoreError("select_all needs a valid order_by column")
         for column in (where or {}):
@@ -221,7 +224,7 @@ class Store:
         order = [order_by] + [c for c in spec.primary_key if c != order_by]
         rows = []
         while True:
-            batch = self._select(table_name, where or {}, order, False, page, len(rows))
+            batch = self._select(table_name, where or {}, order, False, page, len(rows), newer_than)
             rows.extend(batch)
             if len(batch) < page:
                 return rows
@@ -233,6 +236,14 @@ class Store:
         return rows[0] if rows else None
 
     # ---- helpers ----
+    @staticmethod
+    def _check_newer(spec, newer_than):
+        if newer_than is None:
+            return
+        column, value = newer_than
+        if column not in spec.columns or spec.types[column] != "timestamptz" or not value:
+            raise StoreError("newer_than needs (timestamp column, timestamp)")
+
     @staticmethod
     def _same(spec, existing, row):
         for column, value in row.items():
@@ -272,5 +283,5 @@ class Store:
     def _update(self, table_name, key, changes):
         raise NotImplementedError
 
-    def _select(self, table_name, where, order_by, descending, limit, offset=0):
+    def _select(self, table_name, where, order_by, descending, limit, offset=0, newer_than=None):
         raise NotImplementedError

@@ -95,6 +95,7 @@ create index if not exists games_game_observed on public.games (game_id, observe
 create index if not exists games_league_sched on public.games (league_id, scheduled_at);
 create index if not exists games_home on public.games (home_id);
 create index if not exists games_away on public.games (away_id);
+create index if not exists games_league_created on public.games (league_id, created_at);       -- cache sync (A7)
 
 create table if not exists public.team_records (
   id text primary key,
@@ -127,6 +128,7 @@ create table if not exists public.player_game_logs (
 create index if not exists pgl_player on public.player_game_logs (player_id, game_id);
 create index if not exists pgl_game on public.player_game_logs (game_id);
 create index if not exists pgl_team on public.player_game_logs (team_id);
+create index if not exists pgl_team_created on public.player_game_logs (team_id, created_at);   -- cache sync (A7)
 
 create table if not exists public.availability (
   id text primary key,
