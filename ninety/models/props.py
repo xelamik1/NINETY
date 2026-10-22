@@ -34,6 +34,7 @@ class PropsParams:
     min_minutes_sd: float = 4.0
     dispersion_scale: float = 1.0   # C5a: x the negative-binomial size per stat (higher = narrower counts)
     own_prior: bool = False         # C5b: shrink toward the player's own long-run rate, not the league's
+    long_minutes_weight: float = 0.0  # C5b2: expected minutes = blend of recent and long-run minutes per game
 
     def as_dict(self):
         d = asdict(self)
@@ -41,6 +42,8 @@ class PropsParams:
             del d["dispersion_scale"]     # keeps pre-C5a version ids (and frozen forecast ids) unchanged
         if not d["own_prior"]:
             del d["own_prior"]            # same for pre-C5b versions
+        if not d["long_minutes_weight"]:
+            del d["long_minutes_weight"]
         return d
 
     def version_id(self, league_id="NBA"):
@@ -91,6 +94,10 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
     p_play = sum(1 for r in rows if not r["did_not_play"] and r["minutes"]) / max(1, len(team_games))
     minutes = [r["minutes"] for r in played]
     mean_min = sum(minutes) / len(minutes)
+    long_games = long.get("games") or 0
+    if params.long_minutes_weight and long_games >= 10:
+        # season starts / rest weeks make the last few games a poor guide to a regular's minutes
+        mean_min = (1 - params.long_minutes_weight) * mean_min + params.long_minutes_weight * long["minutes"] / long_games
     sd_min = max(params.min_minutes_sd, (sum((m - mean_min) ** 2 for m in minutes) / max(1, len(minutes) - 1)) ** 0.5)
     total_stat, total_min = sum(r["stats"][stat] for r in played), sum(minutes)
     rate = (total_stat + prior * params.prior_minutes) / (total_min + params.prior_minutes)
