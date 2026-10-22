@@ -163,7 +163,7 @@ def record_rows(body, competition, observed_at):
             rank = num("rank")
             label = season_label(competition, year) if year else "unknown"
             # a club has a league table AND a Champions League table in the same season: keep them apart
-            content = {"team_id": team_id, "season": f"{label} UCL" if competition == "UCL" else label,
+            content = {"team_id": team_id, "season": f"{label} {competition}" if competition in ("UCL", "UEL", "UECL") else label,
                        "wins": num("wins"), "losses": num("losses"), "ties": num("ties"),
                        "home_wins": None, "home_losses": None, "away_wins": None, "away_losses": None,
                        "conference_rank": rank if rank and rank >= 1 else None, "league_rank": None,

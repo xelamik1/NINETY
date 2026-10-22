@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from ..models.soccer import regulation
 from ..store.cache import cached_rows
 
-COMPETITIONS = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL",
+COMPETITIONS = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL",
                 # history-only leagues: rate Champions League clubs from other countries (P10.10)
                 "SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN")
 RESULT_KNOWN_AFTER = timedelta(hours=3)

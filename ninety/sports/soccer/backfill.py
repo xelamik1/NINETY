@@ -14,7 +14,7 @@ from . import slate
 
 # competition -> season label -> a date inside that season (to read its calendar)
 SEASONS = {comp: {"2024-25": "2025-01-15", "2025-26": "2026-01-15"}
-           for comp in ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "UCL")}
+           for comp in ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "UCL", "UEL", "UECL")}
 SEASONS["MLS"] = {"2025": "2025-06-01", "2026": "2026-06-01"}
 for _comp in ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL"):
     SEASONS[_comp] = {"2024-25": "2025-01-15", "2025-26": "2026-01-15"}

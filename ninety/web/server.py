@@ -18,7 +18,7 @@ from . import data, live
 
 CACHE_SECONDS = 60
 LIVE_SECONDS = 30
-LEAGUES = ("NBA", "EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
+LEAGUES = ("NBA", "EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL")
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>NINETY</title>

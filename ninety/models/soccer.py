@@ -27,7 +27,7 @@ LEAGUE_STRENGTH_PRIOR = {"EPL": 0.30, "LALIGA": 0.25, "SERIEA": 0.25, "BUNDESLIG
                          "PRIMEIRA": 0.05, "EREDIVISIE": 0.0, "BELPRO": -0.05, "SUPERLIG": -0.05, "AUTBL": -0.15,
                          "SCOPREM": -0.15, "GRESL": -0.15, "ELITESERIEN": -0.30, "MLS": -0.20}
 UNKNOWN_LEAGUE = -0.20             # a club we've only seen in the Champions League (league not covered)
-CUP_COMPETITIONS = ("UCL",)
+CUP_COMPETITIONS = ("UCL", "UEL", "UECL")
 
 
 @dataclass(frozen=True)

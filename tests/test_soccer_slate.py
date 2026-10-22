@@ -65,7 +65,15 @@ class SoccerSlateTest(unittest.TestCase):
         self.assertTrue(any("90-minute score unknown" in e for e in run.errors))
 
     def test_clubs_outside_table_added_from_espn_ids(self):
-        run, games = self.pull()
+        # since P10.13 the table lists Juventus, Atalanta and Benfica (Europa / Conference League clubs):
+        # start from a store without them to keep testing the "club ESPN reports but we don't list" path
+        self.store.close()
+        self.store = LocalStore()
+        self.store.upsert("teams", [r for r in clubs.store_rows() if r["provider_ids"]["espn"] not in ("111", "105", "1929")])
+        from unittest import mock
+        trimmed = {k: v for k, v in clubs.CLUBS.items() if k not in ("111", "105", "1929")}
+        with mock.patch.object(clubs, "CLUBS", trimmed):
+            run, games = self.pull()
         self.assertEqual(run.counts["clubs_added"], 3)                          # Juventus, Atalanta, Benfica
         juve = self.store.get("teams", {"team_id": games[JUV_GAME]["home_id"]})
         self.assertEqual((juve["name"], juve["league_id"]), ("Juventus", "UCL"))

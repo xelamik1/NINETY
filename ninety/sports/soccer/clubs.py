@@ -12,16 +12,17 @@ matching, every match then checked by hand (one draft error fixed: MLS NYRB is R
 York, not New York City FC). Anything not listed resolves to UNMATCHED.
 """
 UNMATCHED = "unmatched"
-COMPETITIONS = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
+COMPETITIONS = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL")
 ESPN_CODES = {"EPL": "eng.1", "LALIGA": "esp.1", "LIGUE1": "fra.1", "BUNDESLIGA": "ger.1", "MLS": "usa.1",
-              "UCL": "uefa.champions",
+              "UCL": "uefa.champions", "UEL": "uefa.europa", "UECL": "uefa.europa.conf",
               # history only (no prices, no forecasts): give Champions League clubs from other countries a rating
               "SERIEA": "ita.1", "PRIMEIRA": "por.1", "EREDIVISIE": "ned.1", "BELPRO": "bel.1", "SUPERLIG": "tur.1",
               "AUTBL": "aut.1", "SCOPREM": "sco.1", "GRESL": "gre.1", "ELITESERIEN": "nor.1"}
 DATA_ONLY = ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN")
 CALENDAR_YEAR = ("MLS", "ELITESERIEN")
 KALSHI_SERIES = {"EPL": "KXEPLGAME", "LALIGA": "KXLALIGAGAME", "LIGUE1": "KXLIGUE1GAME",
-                 "BUNDESLIGA": "KXBUNDESLIGAGAME", "MLS": "KXMLSGAME", "UCL": "KXUCLGAME"}
+                 "BUNDESLIGA": "KXBUNDESLIGAGAME", "MLS": "KXMLSGAME", "UCL": "KXUCLGAME",
+                 "UEL": "KXUELGAME", "UECL": "KXUECLGAME"}
 
 # espn_id: (name, ESPN abbreviation, home league)
 CLUBS = {
@@ -150,6 +151,65 @@ CLUBS = {
     "521": ("Slovan Bratislava", "SLB", "UCL"),
     "2250": ("Sporting CP", "SCP", "UCL"),
     "510": ("Viking FK", "VFK", "UCL"),
+    # Europa League / Conference League clubs not in our leagues (P10.13, 2026-10-22: ESPN fixtures + Kalshi names, checked)
+    "103": ("AC Milan", "MIL", "UEL"),
+    "140": ("AZ Alkmaar", "AZ", "UEL"),
+    "441": ("Anderlecht", "AND", "UEL"),
+    "20024": ("Ararat-Armenia", "ARA", "UEL"),
+    "1929": ("Benfica", "SLB", "UEL"),
+    "1895": ("Besiktas", "BES", "UEL"),
+    "256": ("Celtic", "CEL", "UEL"),
+    "597": ("Dinamo Zagreb", "DZG", "UEL"),
+    "622": ("Ferencvaros", "FER", "UEL"),
+    "13083": ("Hapoel Be'er", "HBE", "UEL"),
+    "11505": ("Jagiellonia Bialystok", "JAG", "UEL"),
+    "111": ("Juventus", "JUV", "UEL"),
+    "2990": ("Lech Poznan", "LECH", "UEL"),
+    "490": ("Levski Sofia", "LEV", "UEL"),
+    "987": ("Lillestrom", "LSK", "UEL"),
+    "147": ("NEC Nijmegen", "NEC", "UEL"),
+    "3362": ("NK Celje", "NKC", "UEL"),
+    "1010": ("OFI Crete", "OFI", "UEL"),
+    "435": ("Olympiacos", "OLY", "UEL"),
+    "617": ("Omonia Nicosia", "OMON", "UEL"),
+    "2790": ("RB Salzburg", "SLZ", "UEL"),
+    "3746": ("SK Sturm Graz", "STG", "UEL"),
+    "433": ("Sparta Prague", "SPP", "UEL"),
+    "21615": ("Torreense", "TOR", "UEL"),
+    "5807": ("Union St.-Gilloise", "USG", "UEL"),
+    "11706": ("Viktoria Plzen", "PLZ", "UEL"),
+    "7853": ("AGF", "AGF", "UECL"),
+    "139": ("Ajax Amsterdam", "AJA", "UECL"),
+    "105": ("Atalanta", "ATA", "UECL"),
+    "20710": ("Borac Banja Luka", "BBL", "UECL"),
+    "2994": ("Braga", "SCB", "UECL"),
+    "10834": ("CSKA Sofia", "CSKA", "UECL"),
+    "8089": ("CSU Craiova", "UCRA", "UECL"),
+    "21943": ("Egnatia", "EGN", "UECL"),
+    "909": ("FC Copenhagen", "KBH", "UECL"),
+    "7672": ("FC Lugano", "LUG", "UECL"),
+    "572": ("FC Midtjylland", "MID", "UECL"),
+    "3101": ("FC Nordsjaelland", "FCN", "UECL"),
+    "3024": ("FC Thun", "THUN", "UECL"),
+    "152": ("FC Twente", "TWE", "UECL"),
+    "489": ("Hajduk Split", "HAJ", "UECL"),
+    "262": ("Heart of Midlothian", "HOM", "UECL"),
+    "20025": ("Iberia 1999", "IBE", "UECL"),
+    "20703": ("Inter D'Escaldes", "IDE", "UECL"),
+    "7922": ("Jablonec", "JABL", "UECL"),
+    "3611": ("KAA Gent", "GENT", "UECL"),
+    "2528": ("Kairat Almaty", "KAI", "UECL"),
+    "20028": ("Kauno Zalgiris", "ZAL", "UECL"),
+    "8169": ("KuPS Kuopio", "KUPS", "UECL"),
+    "17856": ("Lincoln Red Imps", "LRI", "UECL"),
+    "20301": ("Mjallby AIF", "MJA", "UECL"),
+    "22281": ("Pafos", "PAF", "UECL"),
+    "443": ("Panathinaikos", "PAO", "UECL"),
+    "2290": ("Red Star Belgrade", "RSB", "UECL"),
+    "19246": ("Riga FC", "RIG", "UECL"),
+    "620": ("SK Brann", "SKBR", "UECL"),
+    "936": ("Sint-Truidense", "STVV", "UECL"),
+    "997": ("Trabzonspor", "TRAB", "UECL"),
 }
 
 # competition -> {Kalshi code: espn_id}
@@ -160,9 +220,11 @@ KALSHI = {
     "BUNDESLIGA": {"BMG": "268", "BMU": "132", "BVB": "124", "FCA": "3841", "HSV": "127", "KOE": "122", "LEV": "131", "M05": "2950", "PAD": "3307", "RBL": "11420", "SCF": "126", "SCH": "133", "SGE": "125", "SVE": "10388", "SVW": "137", "TSG": "7911", "UNI": "598", "VFB": "134"},
     "MLS": {"ATL": "18418", "ATX": "20906", "CHI": "182", "CIN": "18267", "CLB": "183", "CLT": "21300", "COL": "184", "DAL": "185", "DCU": "193", "HOU": "6077", "LAFC": "18966", "LAG": "187", "MIA": "20232", "MIN": "17362", "MTL": "9720", "NE": "189", "NSH": "18986", "NYC": "17606", "NYRB": "190", "ORL": "12011", "PHI": "10739", "POR": "9723", "RSL": "4771", "SD": "22529", "SEA": "9726", "SJ": "191", "SKC": "186", "STL": "21812", "TOR": "7318", "VAN": "9727"},
     "UCL": {"AEK": "887", "ARS": "359", "ASK": "4411", "ATM": "1068", "AVL": "362", "BAR": "83", "BMU": "132", "BOG": "2980", "BRU": "570", "BVB": "124", "COM": "2572", "FCP": "437", "FEN": "436", "FEY": "142", "GAL": "432", "INT": "110", "LFC": "364", "LIL": "166", "MCI": "382", "MUN": "360", "NAP": "114", "OL": "167", "PSG": "160", "PSV": "148", "RBB": "244", "RBL": "11420", "RCL": "175", "RMA": "86", "ROM": "104", "SBH": "21922", "SHA": "493", "SLA": "494", "SLO": "521", "SPO": "2250", "VFB": "134", "VIK": "510", "VIL": "102"},
+    "UEL": {"ACM": "103", "ARA": "20024", "AZA": "140", "BEN": "1929", "BES": "1895", "BOU": "349", "CRY": "384", "DIN": "597", "FTC": "622", "HBS": "13083", "JAG": "11505", "JUV": "111", "LPO": "2990", "LSK": "987", "NIJ": "147", "OFI": "1010", "OL": "167", "OLM": "176", "OLY": "435", "OMO": "617", "RBS": "2790", "RCC": "85", "REN": "169", "RSC": "441", "RSO": "89", "SPA": "433", "STU": "3746", "SUN": "366", "TOR": "21615", "TSG": "7911", "USG": "5807", "VIK": "11706"},
+    "UECL": {"AGF": "7853", "AJA": "139", "ALM": "2528", "ASM": "174", "ATA": "105", "BBL": "20710", "BRA": "2994", "BRI": "331", "CSK": "10834", "CSU": "8089", "CZV": "2290", "EGR": "21943", "ESC": "20703", "FCC": "909", "FCM": "572", "FKJ": "7922", "GET": "2922", "HAJ": "489", "HOM": "262", "IBE": "20025", "KAA": "3611", "KAZ": "20028", "KUPS": "8169", "LIN": "17856", "LUG": "7672", "MJA": "20301", "NJA": "3101", "PAF": "22281", "PAN": "443", "RFC": "19246", "SCF": "126", "SKB": "620", "STT": "936", "THU": "3024", "TRA": "997", "TWE": "152"},
 }
 # codes Kalshi used for more than one club in a competition: never resolved from the code alone
-AMBIGUOUS = {("UCL", "CEL")}
+AMBIGUOUS = {("UCL", "CEL"), ("UEL", "CEL"), ("UEL", "LEV")}     # UEL: Celtic / NK Celje, Leverkusen / Levski
 
 def team_id(espn_id):
     return f"soc:team:{espn_id}"

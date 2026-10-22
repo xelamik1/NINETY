@@ -17,7 +17,7 @@ import math
 from . import metrics
 from .soccer import SoccerParams, outcome_probs, regulation, replay
 
-SCORED = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL")
+SCORED = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL")
 WARMUP_SHARE, LOCKED_SHARE = 0.15, 0.20
 MIN_SCORED = 300
 GRID = {"lr": (0.03, 0.04, 0.05), "home_edge": (0.2, 0.25, 0.3), "carry_over": (0.7, 0.85, 1.0),
