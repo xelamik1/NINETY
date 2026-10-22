@@ -90,12 +90,13 @@ class SeasonChangeTest(unittest.TestCase):
         out = ab.season_changes(history, by_game)
         star_value = 30 - 0.35 * 36
         self.assertAlmostEqual(out[("A", "2026-27")]["before"], star_value, places=3)   # A loses its star
-        self.assertLess(out[("A", "2026-27")]["delta"], 0)
+        self.assertLess(out[("A", "2026-27")]["raw_delta"], 0)
+        self.assertEqual(out[("A", "2026-27")]["delta"], 0.0)          # only team that season: centred to 0
         self.assertNotIn(("C", "2026-27"), out)                         # C had no previous season: no boundary
         upcoming = {"game": {"game_id": "u", "home_id": "B", "away_id": "A", "season": "2026-27"},
                     "roster": {"B": {"b1", "star"}}}
         out2 = ab.season_changes(season()[0], season()[1], upcoming)
-        self.assertGreater(out2[("B", "2026-27")]["delta"], 0)          # B's roster now includes the star
+        self.assertGreater(out2[("B", "2026-27")]["raw_delta"], 0)      # B's roster now includes the star
 
     def test_roster_weight_moves_offense_only_at_boundary(self):
         from ninety.models import totals

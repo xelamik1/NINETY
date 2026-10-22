@@ -192,7 +192,7 @@ def champion(store, kind="elo", league_id="NBA"):
 TOTALS_GRID = {"rate_lr": (0.015, 0.02, 0.03, 0.045), "pace_lr": (0.15, 0.2, 0.3),
                "carry_over": (0.4, 0.5, 0.6), "home_edge": (0.0, 0.5, 1.0, 1.5),
                "ot_adjust": (True,), "injury_weight": (0.15, 0.2, 0.25),
-               "roster_weight": (0.0, 0.25, 0.5, 0.75, 1.0)}      # C4a   # C1b: around the C4 choice, past its edges
+               "roster_weight": (0.0, 0.1, 0.2, 0.3)}      # C4a (diagnostic 2026-10-22: 0.25 best early, 0.5+ worse)   # C1b: around the C4 choice, past its edges
 
 
 def totals_candidates():
