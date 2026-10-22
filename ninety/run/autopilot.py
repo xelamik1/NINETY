@@ -108,7 +108,14 @@ def default_actions(settings):
 
     def catchup(store, run, day, now):
         rosters.pull(store, run, now=now)            # trades / signings / new players, once a day
-        from . import storage
+        from . import scorecard, storage
+        card = scorecard.scorecard(store, "NBA", days=14, now=now)   # daily live judge in the log (C6a)
+        ml = card.get("moneyline") or {}
+        vm = ml.get("vs_market") or {}
+        if vm.get("n"):
+            run.count("scorecard_games", vm["n"])
+            run.error(f"scorecard NBA 14d: moneyline model {vm['model']:.3f} vs market {vm['market']:.3f} "
+                      f"({vm['mean_difference']:+.3f} ± {vm['se']:.3f}, n={vm['n']})")
         report = storage.check(store, now=now)          # storage watch (C11), once a day
         if report["warn"]:
             run.error(storage.describe(report).replace("\n", " "))
