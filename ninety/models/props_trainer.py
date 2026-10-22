@@ -17,8 +17,8 @@ from .props import PropsParams, STATS, predict_player
 from .trainer import data_hash, split
 
 SAMPLE_EVERY = 4
-GRID = {"prior_minutes": (40.0, 70.0, 100.0), "min_minutes_sd": (5.0, 7.0, 9.0),
-        "dispersion_scale": (0.35, 0.45, 0.6)}      # C1b: widened past the C5a edges (100 / 5 / 0.6)
+GRID = {"prior_minutes": (50.0, 150.0, 400.0), "min_minutes_sd": (3.0, 5.0),
+        "dispersion_scale": (0.6, 1.0, 1.6), "own_prior": (True,)}   # C5b: shrink toward the player's own rate
 EPS = 1e-9
 
 
@@ -31,7 +31,7 @@ def candidates():
 def cases(games, by_game, labels, sample_every=SAMPLE_EVERY):
     """-> list of (label, packet stub, team_id, player_id, {stat: actual}) for sampled games.
     Built once; independent of the settings being compared."""
-    from ..features.nba import _stat_value, player_histories, prop_priors
+    from ..features.nba import _stat_value, player_histories, player_long_rates, prop_priors
     out, dev_seen = [], 0
     for i, g in enumerate(games):
         label = labels[g["game_id"]]
@@ -48,7 +48,7 @@ def cases(games, by_game, labels, sample_every=SAMPLE_EVERY):
         for team_id in (g["home_id"], g["away_id"]):
             players, team_games = player_histories(earlier, by_game, team_id)
             packet = {"availability": {}, "players": {team_id: players}, "team_recent_games": {team_id: team_games},
-                      "prop_priors": priors}
+                      "prop_priors": priors, "player_long": player_long_rates(earlier, by_game, set(players))}
             for r in by_game.get(g["game_id"], []):
                 if r["team_id"] != team_id or r["did_not_play"] or not r["minutes_seconds"] or r["player_id"] not in players:
                     continue
@@ -78,7 +78,8 @@ def score(case_list, params, block):
             "losses": allv}
 
 
-def train(games, by_game, grid=None):
+def train(games, by_game, grid=None, compare=None):
+    """compare: settings of the current champion (default: PropsParams()), scored on the same locked cases."""
     labels = split(games)
     full_grid = grid is None
     grid = list(grid or candidates())
@@ -86,12 +87,13 @@ def train(games, by_game, grid=None):
     scored = [(score(case_list, p, "dev"), p) for p in grid]
     best_dev, best = min(scored, key=lambda sp: (sp[0]["log_score"], json.dumps(sp[1].as_dict(), sort_keys=True)))
     from . import metrics
-    locked, default_locked = score(case_list, best, "locked"), score(case_list, PropsParams(), "locked")
+    locked, default_locked = score(case_list, best, "locked"), score(case_list, compare or PropsParams(), "locked")
     strip = lambda d: {k: v for k, v in d.items() if k != "losses"}
     return {"params": asdict(best), "grid_size": len(grid),
             "dev": strip(best_dev), "locked": strip(locked), "default_locked": strip(default_locked),
             "paired_vs_default": metrics.paired_difference(locked["losses"], default_locked["losses"]),
-            "edge_of_grid": [k for k, v in GRID.items() if full_grid and getattr(best, k) in (min(v), max(v))],
+            "edge_of_grid": [k for k, v in GRID.items() if full_grid and len(v) > 1 and not isinstance(v[0], bool)
+                             and getattr(best, k) in (min(v), max(v))],
             "cases": len(case_list), "data_hash": data_hash(games),
             "trained_through": max(g["scheduled_at"] for g in games if labels[g["game_id"]].startswith("dev:"))}
 
@@ -104,7 +106,10 @@ def run_training(store, run, league_id="NBA"):
     games = finished_games(store, league_id)
     by_game = _logs_by_game(league_log_rows(store, league_id), datetime.max.replace(tzinfo=timezone.utc))
     run.count("games", len(games))
-    report = train(games, by_game)
+    current = store.select("model_versions", {"league_id": league_id, "kind": "props_baseline", "status": "champion"}, limit=1)
+    compare = PropsParams(**{k: v for k, v in current[0]["params"].items() if k in PropsParams.__dataclass_fields__}) if current else None
+    report = train(games, by_game, compare=compare)
+    report["compared_with"] = current[0]["version_id"] if current else "default settings"
     params = PropsParams(**report["params"])
     row = {"version_id": f"{params.version_id(league_id)}-d{report['data_hash'][:8]}", "league_id": league_id,
            "kind": "props_baseline", "params": params.as_dict(), "trained_through": report["trained_through"],

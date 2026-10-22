@@ -53,3 +53,16 @@ class PropsTrainerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnPriorTest(unittest.TestCase):
+    def test_star_shrinks_toward_own_rate(self):
+        from ninety.models.props import predict_player
+        rows = [{"game_id": f"g{i}", "did_not_play": False, "minutes": 34.0, "stats": {"pts": 32}} for i in range(10)]
+        packet = {"availability": {}, "players": {"T": {"star": rows}}, "team_recent_games": {"T": [f"g{i}" for i in range(10)]},
+                  "prop_priors": {"pts": 0.48}, "player_long": {"star": {"minutes": 1400.0, "pts": 1300.0}}}
+        mean = lambda d: sum(k * p for k, p in enumerate(d.pmf))
+        league, _ = predict_player(packet, "T", "star", "pts", PropsParams(prior_minutes=200.0))
+        own, _ = predict_player(packet, "T", "star", "pts", PropsParams(prior_minutes=200.0, own_prior=True))
+        self.assertGreater(mean(own), mean(league) + 2)                    # no longer dragged to league average
+        self.assertEqual(PropsParams().version_id(), "props-baseline-nba-v1-6d69364300")

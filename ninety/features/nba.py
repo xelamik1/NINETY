@@ -168,6 +168,38 @@ def _history_row(game_id, r):
             "stats": {stat: _stat_value(r["stats"] or {}, stat) for stat in PROP_STATS}}
 
 
+LONG_GAMES = 40
+
+
+def player_long_rates(history, by_game, player_ids):
+    """C5b: each player's totals over his last LONG_GAMES played games before the cutoff (any team):
+    {player_id: {"minutes": m, "pts": x, "reb": .., "ast": .., "fg3m": .., "pra": ..}}. A stat missing in a
+    game leaves that game out of that stat (missing is not zero)."""
+    wanted, out, count = set(player_ids), {}, {}
+    for g in reversed(history):
+        for r in by_game.get(g["game_id"], []):
+            pid = r["player_id"]
+            if pid not in wanted or r["did_not_play"] or not r["minutes_seconds"] or count.get(pid, 0) >= LONG_GAMES:
+                continue
+            count[pid] = count.get(pid, 0) + 1
+            entry = out.setdefault(pid, {"minutes": 0.0, "_stat_minutes": {}})
+            minutes = r["minutes_seconds"] / 60
+            entry["minutes"] += minutes
+            for stat in PROP_STATS:
+                v = _stat_value(r["stats"] or {}, stat)
+                if v is not None:
+                    entry[stat] = entry.get(stat, 0.0) + v
+                    entry["_stat_minutes"][stat] = entry["_stat_minutes"].get(stat, 0.0) + minutes
+        if wanted and all(count.get(p, 0) >= LONG_GAMES for p in wanted):
+            break
+    for entry in out.values():                    # per-stat minutes: a stat known in fewer games uses its own
+        sm = entry.pop("_stat_minutes")
+        for stat in PROP_STATS:
+            if stat in entry and sm.get(stat) and sm[stat] < entry["minutes"]:
+                entry[stat] = entry[stat] * entry["minutes"] / sm[stat]
+    return out
+
+
 def prop_priors(history, by_game):
     """League per-minute rates from games known by the cutoff (played rows with minutes and the stat)."""
     totals = {stat: [0.0, 0.0] for stat in PROP_STATS}
@@ -224,6 +256,7 @@ def game_packet(store, game, cutoff, observations=None, log_rows=None, players=N
         if not any(t == team_id for t in roster.values()):
             packet["missing"].append(f"{side}: no current roster known (props use last team sheets)")
     packet["prop_priors"] = prop_priors(history, by_game)
+    packet["player_long"] = player_long_rates(history, by_game, {p for t in packet["players"].values() for p in t})
     # C4: points lost to missing rotation players (past games from box scores, this game from Out/Doubtful)
     rosters = {}
     for pid, t in roster.items():
