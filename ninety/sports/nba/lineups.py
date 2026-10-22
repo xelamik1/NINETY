@@ -75,8 +75,16 @@ def check_game(store, run, game, fetch, observed_at, evidence_dir=None):
         run.error(f"{game['game_id']}: summary {response['status']} ({response['error_code']})")
         return {}
     result = _check_body(store, run, game, response, observed_at)
+    missing = [t for t in (game["home_id"], game["away_id"]) if result.get(t) != "confirmed"]
+    core_info = None
+    if missing and game.get("status") == "scheduled":
+        players, rows, core_info = core_lineup(game, fetch, observed_at)
+        for team_id, status in _store_starters(store, run, game, players, rows, missing).items():
+            if status == "confirmed":                 # the second source can only add, never downgrade
+                result[team_id] = status
+                run.count("starters_from_core", 1)
     if evidence_dir and (not result or any(v != "confirmed" for v in result.values())):
-        keep_evidence(game, response["body"], observed_at, evidence_dir)
+        keep_evidence(game, {"summary": response["body"], "core": core_info}, observed_at, evidence_dir)
     return result
 
 
@@ -86,8 +94,13 @@ def _check_body(store, run, game, response, observed_at):
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         run.error(f"{game['game_id']}: lineup rejected ({exc})")
         return {}
+    return _store_starters(store, run, game, players, rows)
+
+
+def _store_starters(store, run, game, players, rows, teams_wanted=None):
+    """Store each team's starters if exactly 5 and different from the latest stored set."""
     result = {}
-    for team_id in (game["home_id"], game["away_id"]):
+    for team_id in (teams_wanted or (game["home_id"], game["away_id"])):
         team_rows = [r for r in rows if r["team_id"] == team_id]
         if len(team_rows) != 5:
             result[team_id] = "partial" if team_rows else "none"
@@ -105,6 +118,52 @@ def _check_body(store, run, game, response, observed_at):
                 run.count("starter_changes", 1)
         result[team_id] = "confirmed"
     return result
+
+
+CORE_URL = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/{e}/competitions/{e}"
+CORE_SOURCE = "espn_core_lineup"
+
+
+def core_lineup(game, fetch, observed_at):
+    """Second starters source (A3b, 2026-10-21): ESPN's core API competition rosters carry a `starter` flag
+    and the competition a `lineupAvailable` switch. The site summary never showed starters before tip on
+    opening week; whether this one does is what the evidence files record. -> (players, rows, info)"""
+    event = game["game_id"].rsplit(":", 1)[-1]
+    response = fetch(CORE_URL.format(e=int(event)))
+    if response["status"] != "ok":
+        return [], [], {"error": response["status"]}
+    body = response["body"]
+    info = {"lineupAvailable": body.get("lineupAvailable"), "rosters": {}}
+    players, rows = [], []
+    for c in body.get("competitors") or []:
+        team_id = teams.resolve("espn_id", str(c.get("id")))
+        if team_id not in (game["home_id"], game["away_id"]):
+            continue
+        ref = str((c.get("roster") or {}).get("$ref") or "")
+        if not ref:
+            info["rosters"][team_id] = "no roster link"
+            continue
+        ref = "https://" + ref.split("://", 1)[-1]
+        if not ref.startswith("https://sports.core.api.espn.com/"):
+            info["rosters"][team_id] = "unexpected roster host"
+            continue
+        roster = fetch(ref)
+        if roster["status"] != "ok":
+            info["rosters"][team_id] = roster["status"]
+            continue
+        entries = (roster["body"] or {}).get("entries") or []
+        starters = [x for x in entries if x.get("starter") is True and str(x.get("playerId") or "").isdigit()]
+        info["rosters"][team_id] = {"entries": len(entries), "starters": len(starters)}
+        for x in starters:
+            pid = f"espn:nba:player:{x['playerId']}"
+            players.append({"player_id": pid, "league_id": "NBA", "name": str(x.get("displayName") or x["playerId"]),
+                            "position": None, "provider_ids": {"espn": str(x["playerId"])}, "last_team_id": team_id,
+                            "last_seen_at": None})
+            rows.append(availability._row({"league_id": "NBA", "game_id": game["game_id"], "player_id": pid,
+                                           "team_id": team_id, "status": "starting", "detail": None,
+                                           "source": CORE_SOURCE, "source_published_at": None,
+                                           "raw": {"lineup_available": body.get("lineupAvailable")}}, observed_at))
+    return players, rows, info
 
 
 def _previous_game(store, team_id, before):
