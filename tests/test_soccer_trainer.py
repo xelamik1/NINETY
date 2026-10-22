@@ -72,3 +72,14 @@ class SoccerTrainerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GoalSizeTest(unittest.TestCase):
+    def test_nb_wider_tails_same_mean(self):
+        from ninety.models.soccer import SoccerGrid, goal_pmf
+        pois, nb = goal_pmf(1.5, 10), goal_pmf(1.5, 10, 6.0)
+        self.assertAlmostEqual(sum(k * p for k, p in enumerate(nb)), 1.5, places=2)
+        self.assertGreater(nb[0], pois[0])                    # more 0s
+        self.assertGreater(sum(nb[5:]), sum(pois[5:]))        # and more big scores
+        self.assertLess(SoccerGrid(1.5, 1.2, 6.0).total(0.5)[0], SoccerGrid(1.5, 1.2).total(0.5)[0])
+        self.assertEqual(SoccerParams().version_id(), SoccerParams(goal_size=0.0).version_id())
