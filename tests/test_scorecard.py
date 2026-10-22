@@ -57,3 +57,27 @@ class ScorecardTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MarketBlendTest(unittest.TestCase):
+    def test_blend_uses_kalshi_mids_at_the_moment(self):
+        from ninety.run import forecast
+        store = LocalStore()
+        try:
+            store.upsert("teams", teams.store_rows())
+            game = {"game_id": "espn:nba:game:2", "league_id": "NBA", "home_id": "nba:team:LAL", "away_id": "nba:team:GSW"}
+            now = TIP - timedelta(hours=1)
+            def snap(pid, sel, bid, ask, at):
+                return {"id": pid, "venue": "kalshi", "instrument": pid, "league_id": "NBA", "game_id": game["game_id"],
+                        "match_status": "matched", "market_type": "moneyline", "selection": sel, "player_id": None,
+                        "line": None, "yes_bid": bid, "yes_ask": ask, "no_bid": None, "no_ask": None, "observed_at": at}
+            self.assertIsNone(forecast.market_blend(store, game, now, 0.8))               # no prices: no blend
+            store.insert("price_snapshots", [snap("a", "nba:team:LAL", 0.59, 0.61, (now - timedelta(minutes=5)).isoformat()),
+                                             snap("b", "nba:team:GSW", 0.39, 0.41, (now - timedelta(minutes=5)).isoformat()),
+                                             snap("c", "nba:team:LAL", 0.90, 0.92, (now + timedelta(minutes=5)).isoformat())])
+            p, detail = forecast.market_blend(store, game, now, 0.8)
+            self.assertAlmostEqual(detail["market_p_home"], 0.6, places=4)                # later price ignored
+            self.assertAlmostEqual(p, 0.7, places=4)
+            self.assertIsNotNone(store.get("model_versions", {"version_id": forecast.BLEND["version_id"]}))
+        finally:
+            store.close()

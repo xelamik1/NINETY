@@ -53,6 +53,32 @@ def ensure_registered(store, chosen, league_id="NBA"):
         "metrics": {}, "status": "challenger"})
 
 
+# C13: a SHADOW forecast = half the published model, half Kalshi's price at the same moment. Never shown
+# or used for picks; graded in the scorecard so we learn how much weight the model deserves next to the market.
+BLEND_WEIGHT = 0.5
+BLEND = {"version_id": "market-blend-nba-v1-w50", "status": "shadow"}
+
+
+def market_blend(store, game, now, p_home):
+    """-> (blended P(home wins), detail) from Kalshi mids at `now` (both sides, tight books), else None."""
+    from . import value
+    mids = {}
+    for p in value.latest_prices(store, game["game_id"], now):
+        if (p["venue"] == "kalshi" and p["market_type"] == "moneyline" and p["yes_bid"] is not None
+                and p["yes_ask"] is not None and p["yes_ask"] - p["yes_bid"] <= 0.10):
+            mids[p["selection"]] = (p["yes_bid"] + p["yes_ask"]) / 2
+    if game["home_id"] not in mids or game["away_id"] not in mids:
+        return None
+    market = mids[game["home_id"]] / (mids[game["home_id"]] + mids[game["away_id"]])
+    if store.get("model_versions", {"version_id": BLEND["version_id"]}) is None:
+        store.insert("model_versions", {"version_id": BLEND["version_id"], "league_id": game["league_id"],
+                                        "kind": "market_blend", "params": {"weight_model": BLEND_WEIGHT},
+                                        "training": {"note": "fixed 50/50 blend of published model and Kalshi mid (C13 shadow)"},
+                                        "metrics": {}, "status": "challenger"})
+    p = BLEND_WEIGHT * p_home + (1 - BLEND_WEIGHT) * market
+    return p, {"model_p_home": round(p_home, 4), "market_p_home": round(market, 4), "weight_model": BLEND_WEIGHT}
+
+
 TEAM_TOTAL_LINES = 5
 MAIN_LINES = 7
 
@@ -158,6 +184,11 @@ def forecast_game(store, game, now, run_id, observations=None, log_rows=None, co
     add(totals_choice, "published", horizon, "moneyline", game["away_id"], None, 1 - p_home, None, summary)
     add(elo_choice, "shadow", horizon, "moneyline", game["home_id"], None, win.home, None, None)
     add(elo_choice, "shadow", horizon, "moneyline", game["away_id"], None, win.away, None, None)
+    blend = market_blend(store, game, now, p_home)
+    if blend is not None:
+        p_blend, detail = blend
+        add(BLEND, "shadow_blend", horizon, "moneyline", game["home_id"], None, p_blend, None, detail)
+        add(BLEND, "shadow_blend", horizon, "moneyline", game["away_id"], None, 1 - p_blend, None, detail)
     lines = market_lines(store, game)
     std_totals, std_spreads = standard_lines(dist)
     # only the Kalshi lines nearest our own centre (C11: Kalshi lists ~29 totals / ~27 spreads a game;
