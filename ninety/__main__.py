@@ -470,7 +470,7 @@ def value_view_command(ctx, args):
             reasons[r] = reasons.get(r, 0) + 1
     out.append("Passed: " + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
     if soccer:
-        out.append("Soccer model = baseline Poisson on default settings (unproven); low_data clubs never get a pick.")
+        out.append("Soccer model = Poisson goals model (trained + approved; short live record: see `scorecard`); low_data clubs never get a pick.")
     out.append("Research only — not betting advice. Kalshi fee = 0.07·P·(1−P) rounded up (assumption; verify per series).")
     return "\n".join(out)
 
