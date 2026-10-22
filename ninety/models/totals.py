@@ -37,6 +37,8 @@ class TotalsParams:
                                 # (off by default so versions trained before C2 behave exactly as before)
     injury_weight: float = 0.0  # C4: expected points drop by weight x points lost to missing players
                                 # (0 = ignore absences, exactly the pre-C4 model)
+    roster_weight: float = 0.0  # C4a: at a team's first game of a season, offense moves by weight x the
+                                # summer change in its top-8 player value (0 = the pre-C4a model)
 
     def as_dict(self):
         return asdict(self)
@@ -50,11 +52,12 @@ def _instant(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=None):
+def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=None, season_changes=None):
     """games: finished games; boxes: {(game_id, team_id): box or None}. -> per-game expectations.
     no_update: game_ids predicted but not learned from (locked games while choosing settings).
     absences: {(game_id, team_id): {"points_lost": x}} from models/absences.py (C4); unknown = 0 lost."""
     absences = absences or {}
+    season_changes = season_changes or {}
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
     off, deff, pace, season_of = {}, {}, {}, {}
     league_rate, league_pace = START_RATE, START_PACE
@@ -66,6 +69,9 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
                 off[t] = off.get(t, 0.0) * params.carry_over
                 deff[t] = deff.get(t, 0.0) * params.carry_over
                 pace[t] = pace.get(t, 0.0) * params.carry_over
+                if params.roster_weight:
+                    change = (season_changes.get((t, g["season"])) or {}).get("delta") or 0.0
+                    off[t] += params.roster_weight * change * 100 / league_pace     # points/game -> per 100 poss
             season_of[t] = g["season"]
         edge = 0.0 if g.get("neutral_site") else params.home_edge / 2
         poss = league_pace + pace.get(h, 0.0) + pace.get(a, 0.0)

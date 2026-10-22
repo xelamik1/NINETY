@@ -80,3 +80,30 @@ class TotalsWithAbsencesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SeasonChangeTest(unittest.TestCase):
+    def test_star_leaving_and_arriving(self):
+        history, by_game = season()                                    # star (30 pts, 36 min) plays for A
+        history.append({"game_id": "n1", "home_id": "C", "away_id": "A", "season": "2026-27"})
+        by_game["n1"] = [row("n1", "C", "star", 36, 28), row("n1", "A", "bench", 30, 10)]
+        out = ab.season_changes(history, by_game)
+        star_value = 30 - 0.35 * 36
+        self.assertAlmostEqual(out[("A", "2026-27")]["before"], star_value, places=3)   # A loses its star
+        self.assertLess(out[("A", "2026-27")]["delta"], 0)
+        self.assertNotIn(("C", "2026-27"), out)                         # C had no previous season: no boundary
+        upcoming = {"game": {"game_id": "u", "home_id": "B", "away_id": "A", "season": "2026-27"},
+                    "roster": {"B": {"b1", "star"}}}
+        out2 = ab.season_changes(season()[0], season()[1], upcoming)
+        self.assertGreater(out2[("B", "2026-27")]["delta"], 0)          # B's roster now includes the star
+
+    def test_roster_weight_moves_offense_only_at_boundary(self):
+        from ninety.models import totals
+        g = lambda i, s: {"game_id": f"t{i}", "scheduled_at": f"2026-0{1 + i // 28}-{i % 28 + 1:02d}T00:00:00+00:00",
+                          "season": s, "home_id": "A", "away_id": "B", "home_score": 110, "away_score": 105}
+        games = [g(0, "2025-26"), g(1, "2025-26"), g(2, "2026-27")]
+        changes = {("A", "2026-27"): {"delta": 10.0}}
+        plain = totals.replay(games, {}, totals.TotalsParams())
+        moved = totals.replay(games, {}, totals.TotalsParams(roster_weight=1.0), season_changes=changes)
+        self.assertEqual(plain[:2], moved[:2])
+        self.assertGreater(moved[2]["exp_home"], plain[2]["exp_home"])

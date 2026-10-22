@@ -191,7 +191,8 @@ def champion(store, kind="elo", league_id="NBA"):
 
 TOTALS_GRID = {"rate_lr": (0.015, 0.02, 0.03, 0.045), "pace_lr": (0.15, 0.2, 0.3),
                "carry_over": (0.4, 0.5, 0.6), "home_edge": (0.0, 0.5, 1.0, 1.5),
-               "ot_adjust": (True,), "injury_weight": (0.15, 0.2, 0.25)}   # C1b: around the C4 choice, past its edges
+               "ot_adjust": (True,), "injury_weight": (0.15, 0.2, 0.25),
+               "roster_weight": (0.0, 0.25, 0.5, 0.75, 1.0)}      # C4a   # C1b: around the C4 choice, past its edges
 
 
 def totals_candidates():
@@ -216,7 +217,7 @@ def _baseline_rows(games, labels):
     return rows
 
 
-def train_totals(games, boxes, grid=None, absences=None, compare=None):
+def train_totals(games, boxes, grid=None, absences=None, compare=None, season_changes=None):
     """Pure: games + team boxes -> report. Settings chosen on dev CRPS (total + margin); locked scored once.
     absences: missing-player points per (game, team) (C4); compare: TotalsParams of the current champion,
     scored on the same locked games (paired) so promotion is judged against what forecasts today."""
@@ -231,14 +232,14 @@ def train_totals(games, boxes, grid=None, absences=None, compare=None):
     locked_ids = frozenset(gid for gid, v in labels.items() if v == "locked")
     scored = []
     for params in grid:
-        rows = tm.replay(games, boxes, params, no_update=locked_ids, absences=absences)   # choosing: locked unseen
+        rows = tm.replay(games, boxes, params, no_update=locked_ids, absences=absences, season_changes=season_changes)   # choosing: locked unseen
         dev = [r for r in rows if is_dev(r)]
         s_total, s_margin = tm.residual_sigma(dev, "exp_total", "total"), tm.residual_sigma(dev, "exp_margin", "margin")
         objective = tm.score(dev, "exp_total", "total", s_total)["crps"] + tm.score(dev, "exp_margin", "margin", s_margin)["crps"]
         scored.append({"params": params, "rows": rows, "sigma_total": s_total, "sigma_margin": s_margin,
                        "objective": objective})
     best = min(scored, key=lambda s: (s["objective"], json.dumps(s["params"].as_dict(), sort_keys=True)))
-    best = dict(best, rows=tm.replay(games, boxes, best["params"], absences=absences))   # reporting: normal replay
+    best = dict(best, rows=tm.replay(games, boxes, best["params"], absences=absences, season_changes=season_changes))   # reporting: normal replay
     base = _baseline_rows(games, labels)
     base_dev = [r for r in base if is_dev(r)]
     b_total, b_margin = tm.residual_sigma(base_dev, "exp_total", "total"), tm.residual_sigma(base_dev, "exp_margin", "margin")
@@ -247,7 +248,7 @@ def train_totals(games, boxes, grid=None, absences=None, compare=None):
     base_locked = [r for r in base if is_locked(r)]
     vs_champion = {}
     if compare is not None:
-        champ_rows = tm.replay(games, boxes, compare, absences=absences)
+        champ_rows = tm.replay(games, boxes, compare, absences=absences, season_changes=season_changes)
         champ_dev = [r for r in champ_rows if is_dev(r)]
         c_total = tm.residual_sigma(champ_dev, "exp_total", "total")
         c_margin = tm.residual_sigma(champ_dev, "exp_margin", "margin")
@@ -302,10 +303,14 @@ def run_totals_training(store, run, league_id="NBA"):
     boxes = team_boxes(store, league_id, rows=log_rows)
     by_game = _logs_by_game(log_rows, datetime.max.replace(tzinfo=timezone.utc))
     absences = missing_players(games, by_game)
+    from .absences import season_changes as roster_changes
+    changes = roster_changes(games, by_game)
     current = champion(store, "totals", league_id)
     compare = _TP(**{k: v for k, v in current["params"].items() if k in _TP.__dataclass_fields__}) if current else None
     run.count("games", len(games))
-    report = train_totals(games, boxes, absences=absences, compare=compare)
+    report = train_totals(games, boxes, absences=absences, compare=compare, season_changes=changes)
+    report["season_changes"] = {"teams": len(changes),
+                                "largest": sorted(((k[0], v["delta"]) for k, v in changes.items()), key=lambda x: -abs(x[1]))[:5]}
     if current:
         report["vs_champion"]["version_id"] = current["version_id"]
     params = TotalsParams(**report["params"])

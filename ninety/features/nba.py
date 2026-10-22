@@ -10,7 +10,7 @@ Every model gets the same packet, so no model can use different or later data:
 - missing: a plain list of what we don't know (never filled with zeros).
 """
 from datetime import datetime, timedelta
-from ..models.absences import absences as missing_players, out_players
+from ..models.absences import absences as missing_players, out_players, season_changes
 from ..models.boxsums import league_log_rows, team_boxes
 from ..models.games import COUNTED_PHASES
 from ..eastern import to_eastern
@@ -230,6 +230,8 @@ def game_packet(store, game, cutoff, observations=None, log_rows=None, players=N
         rosters.setdefault(t, set()).add(pid)
     packet["absences"] = missing_players(history, by_game, {"game": game, "out": out_players(packet["availability"]),
                                                             "roster": rosters})
+    # C4a: summer roster change at each team's first game of a season (incl. this game for a team's opener)
+    packet["season_changes"] = season_changes(history, by_game, {"game": game, "roster": rosters})
     lost = {t: packet["absences"].get((game["game_id"], t)) for t in (game["home_id"], game["away_id"])}
     packet["missing_players"] = {t: v for t, v in lost.items() if v and v["players"]}
     if not history:
