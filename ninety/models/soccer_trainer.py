@@ -21,7 +21,8 @@ SCORED = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL")
 WARMUP_SHARE, LOCKED_SHARE = 0.15, 0.20
 MIN_SCORED = 300
 GRID = {"lr": (0.03, 0.04, 0.05), "home_edge": (0.2, 0.25, 0.3), "carry_over": (0.7, 0.85, 1.0),
-        "league_lr": (0.0, 0.01), "base_lr": (0.02, 0.03), "strength_scale": (0.6, 0.7, 0.8, 0.9, 1.0)}   # C8b
+        "league_lr": (0.0, 0.01), "base_lr": (0.02, 0.03), "strength_scale": (0.7, 0.8, 0.9),   # C8b
+        "goal_size": (0.0, 6.0, 12.0, 25.0)}                                                     # C8c
 EPS = 1e-12
 
 
@@ -65,13 +66,13 @@ def _outcome(score):
     return 0 if h > a else 1 if h == a else 2
 
 
-def _scored(predictions, labels, keep):
+def _scored(predictions, labels, keep, size=0.0):
     """-> list of per-match dicts with the 1X2 / BTTS / over-2.5 probabilities and what happened."""
     out = []
     for p in predictions:
         if p["score"] is None or not keep(labels.get(p["game_id"], "")):
             continue
-        home, draw, away, btts, over = outcome_probs(p["home_exp"], p["away_exp"])
+        home, draw, away, btts, over = outcome_probs(p["home_exp"], p["away_exp"], size=size)
         h, a = p["score"]
         out.append({"game_id": p["game_id"], "p": (home, draw, away), "outcome": _outcome(p["score"]),
                     "btts": (btts, h > 0 and a > 0), "over": (over, h + a > 2.5),
@@ -79,11 +80,14 @@ def _scored(predictions, labels, keep):
     return out
 
 
-def score_loss(p):
+def score_loss(p, size=0.0):
     """-log P(exact 90-minute score) under two independent Poissons: one number that covers every
     soccer market (1X2, totals, BTTS, spreads). Chooses settings since C8b."""
+    from .soccer import goal_pmf
     h, a = p["score"]
     def nll(lam, k):
+        if size and size > 0:
+            return -math.log(max(goal_pmf(lam, k, size)[k], EPS))
         return lam - k * math.log(max(lam, EPS)) + math.lgamma(k + 1)
     return nll(p["home_exp"], h) + nll(p["away_exp"], a)
 
@@ -121,6 +125,24 @@ def xg_calibration(predictions, labels, keep):
             for b, v in sorted(bands.items())]
 
 
+def extreme_lines(predictions, labels, size, keep=lambda l: l == "locked", floor=0.85):
+    """C8c check: every goal line 0.5..5.5 (over and under) the model rated >= floor -> (n, predicted, happened)."""
+    from .soccer import SoccerGrid
+    pairs = []
+    for p in predictions:
+        if p["score"] is None or not keep(labels.get(p["game_id"], "")):
+            continue
+        grid, goals = SoccerGrid(p["home_exp"], p["away_exp"], size), sum(p["score"])
+        for line in (0.5, 1.5, 2.5, 3.5, 4.5, 5.5):
+            over = grid.total(line)[0]
+            for prob, hit in ((over, goals > line), (1 - over, goals < line)):
+                if prob >= floor:
+                    pairs.append((prob, hit))
+    n = len(pairs)
+    return {"n": n, "predicted": round(sum(p for p, _ in pairs) / n, 4) if n else None,
+            "happened": round(sum(1 for _, y in pairs if y) / n, 4) if n else None}
+
+
 def candidates():
     keys = list(GRID)
     for values in itertools.product(*(GRID[k] for k in keys)):
@@ -145,13 +167,13 @@ def train(games, grid=None):
     scored = []
     for params in grid:
         predictions = replay(games, params, no_update=locked_ids)      # choosing: locked results unseen
-        dev = [score_loss(p) for p in predictions if p["score"] is not None and dev_keep(labels.get(p["game_id"], ""))]
+        dev = [score_loss(p, params.goal_size) for p in predictions if p["score"] is not None and dev_keep(labels.get(p["game_id"], ""))]
         scored.append({"params": params, "dev_loss": sum(dev) / len(dev)})
     best = min(scored, key=lambda s: (s["dev_loss"], json.dumps(s["params"].as_dict(), sort_keys=True)))["params"]
 
     # Reporting: normal replay (every result updates, as in real use) for chosen and default settings.
     chosen_predictions = replay(games, best)
-    chosen_rows = _scored(chosen_predictions, labels, lambda label: True)
+    chosen_rows = _scored(chosen_predictions, labels, lambda label: True, best.goal_size)
     default_predictions = replay(games, SoccerParams())
     default_rows = _scored(default_predictions, labels, lambda label: True)
     by = lambda rows, keep: [r for r in rows if keep(labels[r["game_id"]])]
@@ -168,10 +190,10 @@ def train(games, grid=None):
     return {
         "params": best.as_dict(), "grid_size": len(grid),
         "objective": "exact-score log loss on dev (C8b; covers 1X2, totals, BTTS)",
-        "score_loss": {k: round(sum(score_loss(p) for p in preds if p["score"] is not None
+        "score_loss": {k: round(sum(score_loss(p, size) for p in preds if p["score"] is not None
                                     and labels.get(p["game_id"]) == "locked")
                                 / max(1, sum(1 for p in preds if p["score"] is not None and labels.get(p["game_id"]) == "locked")), 4)
-                       for k, preds in (("chosen", chosen_predictions), ("default", default_predictions))},
+                       for k, preds, size in (("chosen", chosen_predictions, best.goal_size), ("default", default_predictions, 0.0))},
         "blocks": {k: sum(1 for v in labels.values() if (v.startswith("dev:") if k == "dev" else v == k))
                    for k in ("warmup", "dev", "locked", "history")},
         "dev": _summary(dev_rows),
@@ -183,6 +205,8 @@ def train(games, grid=None):
                    "vs_base_rates": metrics.paired_difference(_losses(locked_chosen), _losses(baseline_rows))},
         "per_competition_locked": per_competition,
         "xg_calibration_locked": xg_calibration(chosen_predictions, labels, locked_keep),
+        "extreme_goal_lines_locked": {"chosen": extreme_lines(chosen_predictions, labels, best.goal_size),
+                                      "default": extreme_lines(default_predictions, labels, 0.0)},
         "max_xg_locked": round(max(max(p["home_exp"], p["away_exp"]) for p in chosen_predictions
                                    if labels.get(p["game_id"]) == "locked"), 2),
         "edge_of_grid": [k for k, values in GRID.items() if full_grid and getattr(best, k) in (min(values), max(values))],

@@ -68,7 +68,7 @@ def forecast_game(store, game, now, run_id, observations=None, context=None):
     chosen = plugins.resolve(store, "soccer_poisson", game["league_id"])
     ensure_registered(store, chosen, game["league_id"])
     dist = chosen["plugin"].predict(packet, chosen["params"], chosen["version_id"])
-    grid = SoccerGrid(dist.home_mean, dist.away_mean)
+    grid = SoccerGrid(dist.home_mean, dist.away_mean, getattr(chosen["params"], "goal_size", 0.0))
     if context is not None:
         context.update({"grid": grid, "home_mean": dist.home_mean, "away_mean": dist.away_mean})
     horizon = horizon_for(_instant(game["scheduled_at"]) - now)
@@ -79,6 +79,7 @@ def forecast_game(store, game, now, run_id, observations=None, context=None):
     inputs_hash = _hash({k: v for k, v in inputs.items() if k != "cutoff"})
     distribution = {"home_mean": round(dist.home_mean, 4), "away_mean": round(dist.away_mean, 4),
                     "total_sd": round(dist.total_sd, 4), "margin_sd": round(dist.margin_sd, 4), "family": "poisson",
+                    "goal_size": getattr(chosen["params"], "goal_size", 0.0),
                     "settles_on": "90 minutes"}
     rows = []
 

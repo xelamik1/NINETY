@@ -39,11 +39,15 @@ class SoccerParams:
     carry_over: float = 0.7
     strength_scale: float = 1.0    # C8b: forecast uses k x (attack - defence + league gap); learning uses the
                                    # full gap, so k < 1 pulls extreme forecasts in without slowing the ratings
+    goal_size: float = 0.0         # C8c: 0 = Poisson goal counts; > 0 = negative binomial with this size
+                                   # (variance = mean + mean^2 / size): more blowouts / goal-fests than Poisson
 
     def as_dict(self):
         d = asdict(self)
         if d["strength_scale"] == 1.0:
             del d["strength_scale"]       # keeps pre-C8b version ids (and frozen forecast ids) unchanged
+        if not d["goal_size"]:
+            del d["goal_size"]            # same for pre-C8c versions
         return d
 
     def version_id(self):
@@ -117,10 +121,21 @@ def _poisson(lam, n):
     return p
 
 
-def outcome_probs(home_exp, away_exp, max_goals=10):
-    """Fast (home win, draw, away win, both score, over 2.5) from two Poisson means; same normalisation
+def goal_pmf(lam, n, size=0.0):
+    """P(goals = 0..n): Poisson when size <= 0, else negative binomial (same mean, wider tails)."""
+    if not size or size <= 0:
+        return _poisson(lam, n)
+    p = size / (size + lam)
+    out = [p ** size]
+    for k in range(1, n + 1):
+        out.append(out[-1] * (k - 1 + size) / k * (1 - p))
+    return out
+
+
+def outcome_probs(home_exp, away_exp, max_goals=10, size=0.0):
+    """Fast (home win, draw, away win, both score, over 2.5) from two goal-count means; same normalisation
     as SoccerGrid (goals 0..max_goals), without building every cell. Used by the trainer."""
-    ph, pa = _poisson(home_exp, max_goals), _poisson(away_exp, max_goals)
+    ph, pa = goal_pmf(home_exp, max_goals, size), goal_pmf(away_exp, max_goals, size)
     norm = sum(ph) * sum(pa)
     cum_a = []
     running = 0.0
@@ -138,8 +153,8 @@ class SoccerGrid:
     """P(home goals = i, away goals = j) for 0..MAX, normalised."""
     MAX = 10
 
-    def __init__(self, home_exp, away_exp):
-        ph, pa = _poisson(home_exp, self.MAX), _poisson(away_exp, self.MAX)
+    def __init__(self, home_exp, away_exp, size=0.0):
+        ph, pa = goal_pmf(home_exp, self.MAX, size), goal_pmf(away_exp, self.MAX, size)
         cells = {(i, j): ph[i] * pa[j] for i in range(self.MAX + 1) for j in range(self.MAX + 1)}
         norm = sum(cells.values())
         self.cells = {k: v / norm for k, v in cells.items()}

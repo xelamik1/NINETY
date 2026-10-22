@@ -782,6 +782,11 @@ def _train_soccer(ctx):
         lines.append(fmt(comp, m))
     lines.append(f"Chosen on exact-score log loss. LOCKED exact-score log loss: this model {r['score_loss']['chosen']:.4f}, "
                  f"default {r['score_loss']['default']:.4f} (lower = better)")
+    ex = r.get("extreme_goal_lines_locked") or {}
+    for label in ("chosen", "default"):
+        e = ex.get(label) or {}
+        if e.get("n"):
+            lines.append(f"Goal lines rated 85%+ on locked ({label}): n={e['n']} predicted {e['predicted']:.1%} happened {e['happened']:.1%}")
     lines.append(f"Expected goals per team on locked matches (predicted -> actual); max {r['max_xg_locked']}:")
     for c in r["xg_calibration_locked"]:
         lines.append(f"    {c['band']:<8} n={c['n']:<5} {c['predicted']:.2f} -> {c['actual']:.2f}")
