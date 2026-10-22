@@ -59,7 +59,7 @@ def recent_runs(ctx, args):
 
 
 @command("scorecard", "Honest live judge: one forecast per game per market vs Kalshi's closing price.",
-         [(("--league",), {"default": "NBA", "choices": ["NBA", "EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL"],
+         [(("--league",), {"default": "NBA", "choices": ["NBA", "EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL"],
                            "help": "league"}),
           (("--days",), {"type": int, "default": 14, "help": "window in days (1-365)"})])
 def scorecard_command(ctx, args):
@@ -108,7 +108,7 @@ def load_teams(ctx, args):
     return f"OK: {len(rows)} {args.league} teams loaded"
 
 
-SOCCER = ["EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL"]
+SOCCER = ["EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL"]
 HISTORY_ONLY = ["SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN"]
 
 
