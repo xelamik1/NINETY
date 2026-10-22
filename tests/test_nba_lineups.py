@@ -266,3 +266,24 @@ class CommandLoopTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CoreLineupTest(unittest.TestCase):
+    def test_core_roster_starters_parsed(self):
+        from ninety.sports.nba import teams as t
+        game = {"game_id": "espn:nba:game:5", "home_id": "nba:team:LAC", "away_id": "nba:team:SAC", "status": "scheduled"}
+        def fetch(url):
+            if url.endswith("/competitions/5"):
+                return {"status": "ok", "error_code": None, "body": {"lineupAvailable": True, "competitors": [
+                    {"id": t.code_for("nba:team:LAC", "espn_id"), "roster": {"$ref": "http://sports.core.api.espn.com/r/lac"}},
+                    {"id": t.code_for("nba:team:SAC", "espn_id"), "roster": {"$ref": "http://evil.example.com/r"}}]}}
+            if url == "https://sports.core.api.espn.com/r/lac":
+                return {"status": "ok", "error_code": None, "body": {"entries": [
+                    {"playerId": str(100 + i), "displayName": f"P{i}", "starter": i < 5} for i in range(12)]}}
+            return {"status": "not_found", "error_code": "http_404", "body": None}
+        players, rows, info = lineups.core_lineup(game, fetch, "2026-10-22T02:00:00+00:00")
+        self.assertEqual(len(rows), 5)
+        self.assertEqual({r["team_id"] for r in rows}, {"nba:team:LAC"})
+        self.assertEqual(rows[0]["source"], "espn_core_lineup")
+        self.assertEqual(info["rosters"]["nba:team:SAC"], "unexpected roster host")       # never follows other hosts
+        self.assertTrue(info["lineupAvailable"])
