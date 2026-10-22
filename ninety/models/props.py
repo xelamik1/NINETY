@@ -23,6 +23,7 @@ STATS = ("pts", "reb", "ast", "fg3m", "pra")
 DISPERSION = {"pts": 12.0, "reb": 14.0, "ast": 10.0, "fg3m": 20.0, "pra": 14.0}   # negative-binomial size
 MAX_COUNT = {"pts": 75, "reb": 35, "ast": 30, "fg3m": 15, "pra": 100}
 OUT_STATUSES = ("out", "doubtful")
+LONG_MIN_MINUTES = 300          # C5b: long-run minutes needed before a player's own rate replaces the league prior
 
 
 @dataclass(frozen=True)
@@ -32,11 +33,14 @@ class PropsParams:
     minutes_bin: float = 4.0
     min_minutes_sd: float = 4.0
     dispersion_scale: float = 1.0   # C5a: x the negative-binomial size per stat (higher = narrower counts)
+    own_prior: bool = False         # C5b: shrink toward the player's own long-run rate, not the league's
 
     def as_dict(self):
         d = asdict(self)
         if d["dispersion_scale"] == 1.0:
             del d["dispersion_scale"]     # keeps pre-C5a version ids (and frozen forecast ids) unchanged
+        if not d["own_prior"]:
+            del d["own_prior"]            # same for pre-C5b versions
         return d
 
     def version_id(self, league_id="NBA"):
@@ -78,6 +82,11 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
     prior = packet["prop_priors"].get(stat)
     if prior is None:
         return None, "no league prior"
+    # C5b: shrink toward the player's OWN long-run rate when we know enough of him (stars are not
+    # league-average players); the league rate is the fallback for newcomers / thin histories
+    long = (packet.get("player_long") or {}).get(player_id) or {}
+    if params.own_prior and long.get("minutes", 0) >= LONG_MIN_MINUTES and long.get(stat) is not None:
+        prior = long[stat] / long["minutes"]
     team_games = packet["team_recent_games"].get(team_id) or []
     p_play = sum(1 for r in rows if not r["did_not_play"] and r["minutes"]) / max(1, len(team_games))
     minutes = [r["minutes"] for r in played]

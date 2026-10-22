@@ -706,7 +706,7 @@ def _train_corners(ctx):
     lines = [f"Trained corners on {r['matches_with_corners']} matches with corner counts ({r['grid_size']} settings tried).",
              f"Chosen settings: {r['params']}",
              fmt("dev (chosen on these)", r["dev"]), fmt("LOCKED: this model", r["locked"]),
-             fmt("LOCKED: default settings", r["default_locked"]), fmt("LOCKED: league average", r["baseline_locked"]),
+             fmt(f"LOCKED: {r.get('compared_with', 'default settings')[:26]}", r["default_locked"]), fmt("LOCKED: league average", r["baseline_locked"]),
              f"  paired vs default: {pv.get('mean_difference', 0):+.4f} (±{pv.get('se', 0):.4f}) -> {verdict(pv)}",
              f"  paired vs league average: {pb.get('mean_difference', 0):+.4f} (±{pb.get('se', 0):.4f}) -> {verdict(pb)}"]
     if r["edge_of_grid"]:
@@ -729,7 +729,7 @@ def _train_props(ctx):
              "Score = how surprised the model was by each real stat line (lower = better).",
              fmt("dev (chosen on these)", r["dev"]), fmt("LOCKED: this model", r["locked"]),
              fmt("LOCKED: default settings", r["default_locked"]),
-             f"  paired vs default on the same locked player-games: {d.get('mean_difference', 0):+.4f} "
+             f"  paired vs that (current champion) on the same locked player-games: {d.get('mean_difference', 0):+.4f} "
              f"(±{d.get('se', 0):.4f}, n={d.get('n', 0)}) -> {verdict}",
              f"Locked block looked at {r['locked_looks']} time(s) for props."]
     if r["edge_of_grid"]:
