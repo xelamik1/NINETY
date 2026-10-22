@@ -422,6 +422,13 @@ def value_view_command(ctx, args):
                 if g[side] not in names:
                     row = ctx.store.get("teams", {"team_id": g[side]})
                     names[g[side]] = (row.get("abbrev") or row["name"]) if row else g[side]
+        full = {}
+        for g in games:                       # same abbreviation on both sides (Celtic / Celje): use full names
+            if names.get(g["home_id"]) == names.get(g["away_id"]):
+                for side in ("home_id", "away_id"):
+                    row = ctx.store.get("teams", {"team_id": g[side]})
+                    full[g[side]] = row["name"] if row else g[side]
+        names.update(full)
     else:
         from .sports.nba import kalshi_props
         games = slate.pull(ctx.store, ctx.run, day, standings=False)

@@ -182,7 +182,8 @@ def player_long_rates(history, by_game, player_ids):
             if pid not in wanted or r["did_not_play"] or not r["minutes_seconds"] or count.get(pid, 0) >= LONG_GAMES:
                 continue
             count[pid] = count.get(pid, 0) + 1
-            entry = out.setdefault(pid, {"minutes": 0.0, "_stat_minutes": {}})
+            entry = out.setdefault(pid, {"minutes": 0.0, "games": 0, "_stat_minutes": {}})
+            entry["games"] += 1
             minutes = r["minutes_seconds"] / 60
             entry["minutes"] += minutes
             for stat in PROP_STATS:

@@ -18,7 +18,8 @@ from .trainer import data_hash, split
 
 SAMPLE_EVERY = 4
 GRID = {"prior_minutes": (50.0, 150.0, 400.0), "min_minutes_sd": (3.0, 5.0),
-        "dispersion_scale": (0.6, 1.0, 1.6), "own_prior": (True,)}   # C5b: shrink toward the player's own rate
+        "dispersion_scale": (0.8, 1.0, 1.3), "own_prior": (True,),       # C5b: shrink toward the player's own rate
+        "long_minutes_weight": (0.0, 0.3, 0.6)}                           # C5b2
 EPS = 1e-9
 
 
