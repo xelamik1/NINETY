@@ -28,11 +28,11 @@ def _ll(p):
     return -math.log(min(max(p, EPS), 1 - EPS))
 
 
-def final_batch(store, game):
-    """Published team-market rows of the newest batch made before tip-off (per model family)."""
+def final_batch(store, game, role="published"):
+    """Team-market rows of `role` from the newest batch made before tip-off (per model family)."""
     tip = _instant(game["scheduled_at"])
     rows = [r for r in store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at")
-            if (r["inputs"] or {}).get("role") == "published" and not r["market_type"].startswith("player_")
+            if (r["inputs"] or {}).get("role") == role and not r["market_type"].startswith("player_")
             and _instant(r["made_at"]) < tip]
     newest = {}
     for r in rows:
@@ -72,6 +72,10 @@ def score_nba_game(store, game):
             pm = mh / (mh + ma)
             market = _ll(pm if home_won else 1 - pm)
         out["moneyline"] = {"model": model, "market": market, "p": p, "y": home_won}
+        blend = {r["selection"]: r["probability"] for r in final_batch(store, game, "shadow_blend") if r["market_type"] == "moneyline"}
+        if game["home_id"] in blend:                  # C13 shadow: 50/50 model + market at forecast time
+            pb = blend[game["home_id"]]
+            out["moneyline_blend"] = {"model": _ll(pb if home_won else 1 - pb), "market": market, "p": pb, "y": home_won}
         dist = ml[game["home_id"]]["distribution"] or {}
         totals = [q for q in prices if q["market_type"] == "total" and q["selection"] == "over" and q["line"] is not None]
         if totals and "home_mean" in dist:
