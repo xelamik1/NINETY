@@ -22,6 +22,7 @@ import math
 
 KALSHI_RATE = 0.07
 MAX_GAP = 0.10
+IMPLAUSIBLE_EDGE = 0.15     # 2026-10-22: props showed +25-35% 'edges' on stars (model error, not value)
 TRIVIAL = 0.95
 
 
@@ -87,8 +88,8 @@ def assess(forecast, quotes, min_edge):
         reasons.append("low_data")            # a club the model barely knows: never a value pick
     if (forecast.get("inputs") or {}).get("model_status") not in (None, "champion"):
         reasons.append("unproven_model")      # never trained + approved by Alex: numbers shown, never a pick
-    if not forecast["market_type"].startswith("player_") and any("early season" in m for m in forecast.get("missing") or []):
-        reasons.append("early_season")        # team ratings still last season's (rosters changed): never a value pick
+    if any("early season" in m for m in forecast.get("missing") or []):
+        reasons.append("early_season")        # ratings / player rates still last season's: never a value pick
     usable = [q for q in quotes if q["ask"] is not None]
     if not quotes:
         return {"decision": "pass", "reasons": ["no_price"] + reasons}
@@ -106,7 +107,9 @@ def assess(forecast, quotes, min_edge):
         reasons.append("edge_below_threshold")
     if not best["fee_known"]:
         reasons.append("fee_unknown")
-    blocking = {"wide_spread", "edge_below_threshold", "low_data", "early_season", "unproven_model"}
+    if best["edge"] > IMPLAUSIBLE_EDGE:
+        reasons.append("implausible_edge")    # a liquid market is almost never this wrong: model error is likelier
+    blocking = {"wide_spread", "edge_below_threshold", "low_data", "early_season", "unproven_model", "implausible_edge"}
     decision = "value_candidate" if not (blocking & set(reasons)) else "pass"
     return {"decision": decision, "reasons": reasons, "best": best}
 
@@ -216,6 +219,8 @@ def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None):
     published = latest_published(store, list(by_id))
     price_cache = {}
     for f, quotes in prop_items(published, prop_quotes):
+        if f["game_id"] in early:
+            f = {**f, "missing": list(f.get("missing") or []) + ["early season (checked at view time)"]}
         result = assess(f, quotes, min_edge)
         item = {"forecast": f, **result}
         (candidates if result["decision"] == "value_candidate" else passes).append(item)

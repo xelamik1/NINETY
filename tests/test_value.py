@@ -39,23 +39,32 @@ class EarlySeasonTest(unittest.TestCase):
     def test_team_markets_blocked_props_not(self):
         quote = [{"venue": "kalshi", "ask": 0.40, "bid": 0.39, "snapshot": "s", "instrument": "i"}]
         early = ["home: early season (2 games this season; team rating mostly last season's)"]
-        team = {"market_type": "moneyline", "probability": 0.60, "missing": early}
+        team = {"market_type": "moneyline", "probability": 0.50, "missing": early}
         r = value.assess(team, quote, 0.03)
         self.assertEqual(r["decision"], "pass")
         self.assertIn("early_season", r["reasons"])
-        prop = {"market_type": "player_points", "probability": 0.60, "missing": early}
-        self.assertEqual(value.assess(prop, quote, 0.03)["decision"], "value_candidate")
+        prop = {"market_type": "player_points", "probability": 0.50, "missing": early}
+        self.assertEqual(value.assess(prop, quote, 0.03)["decision"], "pass")          # props too (2026-10-22)
         self.assertEqual(value.assess(dict(team, missing=[]), quote, 0.03)["decision"], "value_candidate")
 
 
 class UnprovenModelTest(unittest.TestCase):
     def test_only_champions_give_picks(self):
         quote = [{"venue": "kalshi", "ask": 0.40, "bid": 0.39, "snapshot": "s", "instrument": "i"}]
-        f = {"market_type": "1x2", "probability": 0.60, "missing": [], "inputs": {"model_status": "challenger"}}
+        f = {"market_type": "1x2", "probability": 0.50, "missing": [], "inputs": {"model_status": "challenger"}}
         r = value.assess(f, quote, 0.03)
         self.assertEqual((r["decision"], "unproven_model" in r["reasons"]), ("pass", True))
         self.assertEqual(value.assess(dict(f, inputs={"model_status": "champion"}), quote, 0.03)["decision"],
                          "value_candidate")
+
+
+class ImplausibleEdgeTest(unittest.TestCase):
+    def test_huge_edges_blocked(self):
+        quote = [{"venue": "kalshi", "ask": 0.24, "bid": 0.23, "snapshot": "s", "instrument": "i"}]
+        f = {"market_type": "player_assists", "probability": 0.61, "missing": [], "inputs": {"model_status": "champion"}}
+        r = value.assess(f, quote, 0.03)
+        self.assertEqual((r["decision"], "implausible_edge" in r["reasons"]), ("pass", True))
+        self.assertEqual(value.assess(dict(f, probability=0.33), quote, 0.03)["decision"], "value_candidate")
 
 
 class FeeTest(unittest.TestCase):
@@ -128,7 +137,7 @@ class ValueViewTest(unittest.TestCase):
         self.assertIn("fee_unknown", picks[0]["reasons"])
 
     def test_prices_after_the_moment_are_ignored(self):
-        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.62)])
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.52)])
         self.store.insert("price_snapshots", price(1, "kalshi", "moneyline", GAME["home_id"], 0.40, 0.42,
                                                    observed=MADE + timedelta(minutes=30)))
         _, picks, passes = self.view()                      # default moment = made_at
