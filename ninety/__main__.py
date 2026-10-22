@@ -668,6 +668,11 @@ def _train_totals(ctx):
         lines.append(row("LOCKED margin: champion", vc["locked"]["margin"]))
         lines.append(_paired("totals vs champion", vc["total"]))
         lines.append(_paired("margins vs champion", vc["margin"]))
+    sc = r.get("season_changes") or {}
+    if sc:
+        lines.append(f"Summer roster changes measured for {sc['teams']} team-seasons; largest: "
+                     + ", ".join(f"{t.rsplit(':', 1)[-1]} {d:+.1f}" for t, d in sc["largest"])
+                     + f" (roster_weight chosen: {r['params'].get('roster_weight', 0)}).")
     lines.append(f"Games with a known missing rotation player: {r.get('absences_known', 0)} team-games "
                  f"(injury_weight chosen: {r['params'].get('injury_weight', 0)}).")
     lines.append(f"Locked block looked at {r.get('locked_looks', '?')} time(s) for totals.")

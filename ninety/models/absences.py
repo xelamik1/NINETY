@@ -105,6 +105,63 @@ def absences(history, by_game, upcoming=None):
     return out
 
 
+TOP_PLAYERS = 8
+
+
+def _top_value(tracker, players):
+    values = sorted((tracker.value(p) for p in players), reverse=True)[:TOP_PLAYERS]
+    return round(sum(values), 3)
+
+
+LAST_SEASON_GAMES = 20
+
+
+def season_changes(history, by_game, upcoming=None):
+    """C4a: summer roster moves. At a team's FIRST game of a season: value of its top-8 players now minus
+    the value of its top-8 players over its last LAST_SEASON_GAMES games of the previous season (not just the
+    final week, when teams rest starters). Player values = points above replacement from their own last
+    games, any team. "Now" = the players on that first game's sheet (known at tip) or, for the upcoming
+    game of a team with no game yet this season, its current roster. Talent is roughly zero-sum, so each
+    season's changes are centred on that season's league average.
+    -> {(team_id, season): {"delta": points, "now": points, "before": points, "raw_delta": points}}"""
+    tracker, raw, seen = Tracker(), {}, {}
+
+    def boundary(team_id, season, now_players):
+        if tracker.team_season.get(team_id) in (None, season):
+            return
+        before = _top_value(tracker, set(seen.get(team_id, [])[-LAST_SEASON_GAMES * 15:]))
+        now = _top_value(tracker, now_players)
+        raw[(team_id, season)] = {"now": now, "before": before, "raw_delta": round(now - before, 3)}
+
+    for g in history:
+        rows = by_game.get(g["game_id"]) or []
+        sides = [(t, [r for r in rows if r["team_id"] == t]) for t in (g["home_id"], g["away_id"])]
+        for team_id, team_rows in sides:            # both boundaries BEFORE this game's lines are learned
+            if team_rows:
+                boundary(team_id, g.get("season"), {r["player_id"] for r in team_rows if _played(r)})
+        for team_id, team_rows in sides:
+            if tracker.team_season.get(team_id) != g.get("season"):
+                seen[team_id] = []                  # players of the new season only from here on
+            tracker.new_season(team_id, g.get("season"))
+            if team_rows:
+                tracker.learn(team_id, team_rows)
+                seen.setdefault(team_id, []).extend(r["player_id"] for r in team_rows if _played(r))
+    if upcoming and upcoming.get("roster"):
+        game = upcoming["game"]
+        for team_id in (game["home_id"], game["away_id"]):
+            roster = set(upcoming["roster"].get(team_id) or ())
+            if roster:
+                boundary(team_id, game.get("season"), roster)
+    by_season = {}
+    for (team_id, season), v in raw.items():
+        by_season.setdefault(season, []).append(v["raw_delta"])
+    out = {}
+    for (team_id, season), v in raw.items():
+        mean = sum(by_season[season]) / len(by_season[season])
+        out[(team_id, season)] = {**v, "delta": round(v["raw_delta"] - mean, 3)}
+    return out
+
+
 def out_players(availability):
     """packet['availability'] -> {team_id: {player_ids listed Out or Doubtful}}."""
     return {team_id: {i["player_id"] for i in (info or {}).get("injuries", []) if i.get("status") in OUT_STATUSES
