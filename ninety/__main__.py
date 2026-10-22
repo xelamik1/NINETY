@@ -58,6 +58,19 @@ def recent_runs(ctx, args):
     return "\n".join(lines)
 
 
+@command("scorecard", "Honest live judge: one forecast per game per market vs Kalshi's closing price.",
+         [(("--league",), {"default": "NBA", "choices": ["NBA", "EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL"],
+                           "help": "league"}),
+          (("--days",), {"type": int, "default": 14, "help": "window in days (1-365)"})])
+def scorecard_command(ctx, args):
+    from .run import scorecard
+    if not 1 <= args.days <= 365:
+        raise ValueError("--days must be 1-365")
+    report = scorecard.scorecard(ctx.store, args.league, args.days)
+    ctx.run.count("games_scored", max((r["n"] for r in report.values()), default=0))
+    return scorecard.describe(args.league, args.days, report)
+
+
 @command("storage", "How full the brain is, how fast it grows, and days left on the free plan.", [])
 def storage_cmd(ctx, args):
     from .run import storage

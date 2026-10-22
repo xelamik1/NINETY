@@ -1,0 +1,154 @@
+"""Scorecard (roadmap C6 / P7): the honest live judge, one number per game per market.
+
+`report` grades every stored line; lines of one game are near-copies of each other, so their count says
+nothing about evidence. Here each finished game counts ONCE per market:
+- moneyline (NBA) / match result (soccer): the model's probabilities from its LAST forecast batch made
+  before tip-off, vs Kalshi's last prices before tip-off (mid of bid/ask; soccer's three markets
+  normalised to add to one). Score = log loss of what happened.
+- game total (NBA): Kalshi's main line before tip-off (mid closest to 50%), the model's P(over) at that
+  same line from its own score grid, vs the market's mid.
+Paired differences (model minus market, same games) with a standard error; negative = model better.
+Games without a market price are scored for the model only.
+"""
+from datetime import datetime, timedelta, timezone
+import math
+from ..models import metrics
+from ..models.joint import grid_from
+from ..models.outputs import ScoreDistribution
+from ..store.cache import cached_rows
+
+EPS = 1e-6
+
+
+def _instant(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def _ll(p):
+    return -math.log(min(max(p, EPS), 1 - EPS))
+
+
+def final_batch(store, game):
+    """Published team-market rows of the newest batch made before tip-off (per model family)."""
+    tip = _instant(game["scheduled_at"])
+    rows = [r for r in store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at")
+            if (r["inputs"] or {}).get("role") == "published" and not r["market_type"].startswith("player_")
+            and _instant(r["made_at"]) < tip]
+    newest = {}
+    for r in rows:
+        newest[r["model_version"].split("-v")[0]] = r["inputs_hash"]
+    keep = set(newest.values())
+    return [r for r in rows if r["inputs_hash"] in keep]
+
+
+def closing_prices(store, game):
+    """Newest Kalshi snapshot per instrument before tip-off -> list of rows with a usable mid."""
+    tip = _instant(game["scheduled_at"])
+    best = {}
+    for r in store.select("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi", "match_status": "matched"},
+                          order_by="observed_at", limit=1000):
+        if _instant(r["observed_at"]) < tip:
+            best[r["instrument"]] = r
+    out = []
+    for r in best.values():
+        if r["yes_bid"] is not None and r["yes_ask"] is not None and r["yes_ask"] - r["yes_bid"] <= 0.10:
+            out.append({**r, "mid": (r["yes_bid"] + r["yes_ask"]) / 2})
+    return out
+
+
+def score_nba_game(store, game):
+    rows, prices = final_batch(store, game), closing_prices(store, game)
+    out = {}
+    ml = {r["selection"]: r for r in rows if r["market_type"] == "moneyline"}
+    home_won = game["home_score"] > game["away_score"]
+    if game["home_id"] in ml:
+        p = ml[game["home_id"]]["probability"]
+        model = _ll(p if home_won else 1 - p)
+        mkt = [q for q in prices if q["market_type"] == "moneyline" and q["selection"] in (game["home_id"], game["away_id"])]
+        market = None
+        if len({q["selection"] for q in mkt}) == 2:
+            mh = next(q["mid"] for q in mkt if q["selection"] == game["home_id"])
+            ma = next(q["mid"] for q in mkt if q["selection"] == game["away_id"])
+            pm = mh / (mh + ma)
+            market = _ll(pm if home_won else 1 - pm)
+        out["moneyline"] = {"model": model, "market": market, "p": p, "y": home_won}
+        dist = ml[game["home_id"]]["distribution"] or {}
+        totals = [q for q in prices if q["market_type"] == "total" and q["selection"] == "over" and q["line"] is not None]
+        if totals and "home_mean" in dist:
+            main = min(totals, key=lambda q: (abs(q["mid"] - 0.5), q["line"]))
+            grid = grid_from(ScoreDistribution(home_mean=dist["home_mean"], away_mean=dist["away_mean"],
+                                               total_sd=dist["total_sd"], margin_sd=dist["margin_sd"]))
+            over, _, push = grid.total(main["line"])
+            total = game["home_score"] + game["away_score"]
+            if total != main["line"]:
+                y = total > main["line"]
+                p_over = over / max(1e-9, 1 - push)
+                out["total"] = {"model": _ll(p_over if y else 1 - p_over), "market": _ll(main["mid"] if y else 1 - main["mid"]),
+                                "p": p_over, "y": y, "line": main["line"]}
+    return out
+
+
+def score_soccer_game(store, game, result):
+    rows, prices = final_batch(store, game), closing_prices(store, game)
+    p = {r["selection"]: r["probability"] for r in rows if r["market_type"] == "1x2"}
+    if len(p) < 3:
+        return {}
+    hs, as_ = result
+    actual = game["home_id"] if hs > as_ else game["away_id"] if as_ > hs else "draw"
+    # calibration is tracked on the home-win probability (a 3-way "probability of what happened" can't be)
+    out = {"match_result": {"model": _ll(p[actual]), "market": None, "p": p[game["home_id"]], "y": actual == game["home_id"]}}
+    mk = {q["selection"]: q["mid"] for q in prices if q["market_type"] == "1x2"}
+    if set(mk) >= {game["home_id"], game["away_id"], "draw"}:
+        total = sum(mk[k] for k in (game["home_id"], game["away_id"], "draw"))
+        out["match_result"]["market"] = _ll(mk[actual] / total)
+    return out
+
+
+def scorecard(store, league="NBA", days=14, now=None):
+    """-> {market: {"n", "model_log_loss", "market": {...paired...} or None, "calibration"}} over finished games."""
+    from ..models.soccer import regulation
+    now = now or datetime.now(timezone.utc)
+    latest = {}
+    for g in cached_rows(store, "games", {"league_id": league}):
+        latest[g["game_id"]] = g
+    games = [g for g in latest.values() if g["status"] == "final" and now - timedelta(days=days) <= _instant(g["scheduled_at"]) < now]
+    per = {}
+    for g in sorted(games, key=lambda g: g["scheduled_at"]):
+        if league == "NBA":
+            scored = score_nba_game(store, g)
+        else:
+            reg = regulation(g)
+            scored = score_soccer_game(store, g, reg) if reg else {}
+        for market, s in scored.items():
+            per.setdefault(market, []).append(s)
+    report = {}
+    for market, items in per.items():
+        model = [s["model"] for s in items]
+        both = [s for s in items if s["market"] is not None]
+        report[market] = {
+            "n": len(items), "model_log_loss": round(sum(model) / len(model), 4),
+            "vs_market": ({"n": len(both), "model": round(sum(s["model"] for s in both) / len(both), 4),
+                           "market": round(sum(s["market"] for s in both) / len(both), 4),
+                           **metrics.paired_difference([s["model"] for s in both], [s["market"] for s in both])}
+                          if both else None),
+            "calibration": metrics.calibration([(s["p"], s["y"]) for s in items], bins=5)}
+    return report
+
+
+def describe(league, days, report):
+    if not report:
+        return f"{league}: no finished games with forecasts in the last {days} days."
+    lines = [f"{league} scorecard, last {days} days — one forecast per game per market (last before tip-off):"]
+    for market, r in sorted(report.items()):
+        lines.append(f"  {market:<13} games {r['n']:<4} model log loss {r['model_log_loss']:.3f}")
+        vm = r["vs_market"]
+        if vm and vm.get("n"):
+            verdict = {"A better": "model better", "B better": "MARKET better", "not distinguishable": "not distinguishable yet"}
+            lines.append(f"      vs Kalshi closing price on {vm['n']} games: model {vm['model']:.3f} vs market {vm['market']:.3f} "
+                         f"-> difference {vm['mean_difference']:+.3f} (±{vm['se']:.3f}): {verdict[vm['verdict']]}")
+        else:
+            lines.append("      no closing market prices for these games")
+        cal = ", ".join(f"{c['band']}: {c['mean_p']:.2f}->{c['observed']:.2f} (n={c['n']})" for c in r["calibration"])
+        lines.append(f"      calibration (predicted -> happened): {cal}")
+    lines.append("Lower = better. A few games prove nothing: give it several weeks (hundreds of games).")
+    return "\n".join(lines)
