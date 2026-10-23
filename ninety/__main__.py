@@ -545,6 +545,7 @@ def autopilot_command(ctx, args):
              + ", ".join(f"{job} {outcome}" for job, outcome in report)]
     if ctx.run.errors:
         lines.extend("  - " + e for e in ctx.run.errors[:20])
+    lines.extend("  * " + n for n in ctx.run.notes[:10])
     return "\n".join(lines)
 
 

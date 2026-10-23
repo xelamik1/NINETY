@@ -25,6 +25,7 @@ class RunLog:
         self.run_id = f"run:{command}:{uuid.uuid4().hex}"
         self.counts = {}
         self.errors = []
+        self.notes = []                 # information worth showing (daily scorecard, storage); not errors
         self.cost_usd = 0.0
         self._secrets = [s for s in secrets if isinstance(s, str) and len(s) >= 8]
 
@@ -42,6 +43,11 @@ class RunLog:
             self.errors.append(self._clean(message))
         elif len(self.errors) == MAX_ERRORS:
             self.errors.append("(more errors truncated)")
+
+    def note(self, message):
+        """Information for the operator. Unlike error(), it does not make the run 'partial'."""
+        if len(self.notes) < MAX_ERRORS:
+            self.notes.append(self._clean(message))
 
     def add_cost(self, usd):
         self.cost_usd += float(usd)

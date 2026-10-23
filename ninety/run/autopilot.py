@@ -114,11 +114,11 @@ def default_actions(settings):
         vm = ml.get("vs_market") or {}
         if vm.get("n"):
             run.count("scorecard_games", vm["n"])
-            run.error(f"scorecard NBA 14d: moneyline model {vm['model']:.3f} vs market {vm['market']:.3f} "
+            run.note(f"scorecard NBA 14d: moneyline model {vm['model']:.3f} vs market {vm['market']:.3f} "
                       f"({vm['mean_difference']:+.3f} ± {vm['se']:.3f}, n={vm['n']})")
         report = storage.check(store, now=now)          # storage watch (C11), once a day
         if report["warn"]:
-            run.error(storage.describe(report).replace("\n", " "))
+            run.note(storage.describe(report).replace("\n", " "))
         for comp, season in CATCHUP:
             soccer_backfill.run_season(store, run, comp, season, max_requests=40, delay=1.0)
 
