@@ -48,6 +48,7 @@ class ParseTest(unittest.TestCase):
 
     def test_names_and_teams(self):
         self.assertEqual(ir.first_last("Clayton Jr., Walter"), "Walter Clayton Jr.")
+        self.assertEqual(ir.first_last("Udeh, Jr., Ernest"), "Ernest Udeh Jr.")
         self.assertEqual(ir.team_id_for("LA Clippers"), "nba:team:LAC")
         self.assertEqual(ir.team_id_for("Philadelphia 76ers"), "nba:team:PHI")
         self.assertEqual(ir.team_id_for("Seattle SuperSonics"), teams.UNMATCHED)

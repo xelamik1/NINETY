@@ -122,11 +122,14 @@ def _norm(name):
 
 
 def first_last(name):
-    """'Clayton Jr., Walter' -> 'Walter Clayton Jr.'"""
+    """'Clayton Jr., Walter' -> 'Walter Clayton Jr.'; 'Udeh, Jr., Ernest' -> 'Ernest Udeh Jr.' (two commas)."""
     if "," not in name:
         return name.strip()
-    last, first = name.split(",", 1)
-    return f"{first.strip()} {last.strip()}"
+    parts = [p.strip() for p in name.split(",")]
+    if len(parts) == 3:                              # Last, Suffix, First
+        return f"{parts[2]} {parts[0]} {parts[1]}"
+    last, first = parts[0], ", ".join(parts[1:])
+    return f"{first} {last}"
 
 
 def team_id_for(name):
