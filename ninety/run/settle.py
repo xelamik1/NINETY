@@ -120,6 +120,8 @@ def z_score(forecast, result, game):
         return None
     if d.get("family") == "poisson":
         return None          # z for few goals is misleading; soccer misses use the outcome probability instead
+    if "home_mean" not in d or "total_sd" not in d:
+        return None          # e.g. the market-blend shadow (C13) stores its blend inputs, not a score distribution
     hs, as_ = result["home_score"], result["away_score"]
     if forecast["market_type"] == "total":
         return ((hs + as_) - (d["home_mean"] + d["away_mean"])) / d["total_sd"]

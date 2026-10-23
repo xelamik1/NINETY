@@ -153,3 +153,15 @@ class ModelClassBehindDataTest(unittest.TestCase):
         row = settle.review_row(f, result, game, {}, False)
         self.assertEqual(row["error_class"], "data")
         self.assertEqual(row["metrics"]["class_if_inputs_complete"], "variance")     # z = (-6 - 4) / 14.3 = -0.7
+
+
+class BlendRowGradingTest(unittest.TestCase):
+    def test_blend_shadow_row_grades_without_distribution(self):
+        from ninety.run import settle
+        game = {"game_id": "g", "home_id": "nba:team:PHI", "away_id": "nba:team:CLE"}
+        result = {"id": "result:g:x", "status": "final", "home_score": 110, "away_score": 100}
+        f = {"forecast_id": "fc:b", "market_type": "moneyline", "selection": "nba:team:PHI", "line": None, "probability": 0.55,
+             "push_probability": None, "horizon": "pregame_early", "missing": [], "inputs": {"role": "shadow_blend"},
+             "distribution": {"model_p_home": 0.51, "market_p_home": 0.585, "weight_model": 0.5}}
+        row = settle.review_row(f, result, game, {}, False)
+        self.assertEqual((row["outcome"], row["metrics"]["z"]), ("win", None))
