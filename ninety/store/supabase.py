@@ -11,6 +11,7 @@ from pathlib import Path
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from .base import Store, StoreError
 from .schema import tables
 
@@ -36,17 +37,30 @@ class UrllibTransport:
 
     def __init__(self, timeout=20):
         self.timeout = timeout
+        self.last_wire_bytes = 0  # bytes actually downloaded (what Supabase bills as egress)
 
     def __call__(self, method, url, headers, body=None):
-        request = urllib.request.Request(url, data=body, method=method, headers=headers)
+        # gzip: JSON shrinks ~5-10x on the wire; urllib does not ask for it by default
+        request = urllib.request.Request(url, data=body, method=method, headers={**headers, "Accept-Encoding": "gzip"})
+        self.last_wire_bytes = 0
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 data = response.read(MAX_RESPONSE + 1)
+                self.last_wire_bytes = len(data)
+                if response.headers.get("Content-Encoding", "").lower() == "gzip":
+                    unzip = zlib.decompressobj(wbits=31)
+                    data = unzip.decompress(data, MAX_RESPONSE + 1)
                 if len(data) > MAX_RESPONSE:
                     return 502, b'{"message":"response too large"}'
                 return response.status, data
         except urllib.error.HTTPError as exc:
-            return exc.code, exc.read(65536)
+            data = exc.read(65536)
+            if (exc.headers or {}).get("Content-Encoding", "").lower() == "gzip":
+                try:
+                    data = zlib.decompressobj(wbits=31).decompress(data, 65536)
+                except zlib.error:
+                    data = b"{}"
+            return exc.code, data
         except (urllib.error.URLError, TimeoutError, OSError):
             return 0, b'{"message":"network failure reaching Supabase"}'
 
@@ -62,6 +76,7 @@ class SupabaseStore(Store):
         self.base = url.rstrip("/") + "/rest/v1/"
         self._key = secret_key
         self.transport = transport or UrllibTransport()
+        self.egress = {}  # table -> [requests, bytes downloaded] for this process
 
     def __repr__(self):
         return f"SupabaseStore(base={self.base!r})"  # never shows the key
@@ -79,6 +94,9 @@ class SupabaseStore(Store):
         url = self.base + table_name + ("?" + urllib.parse.urlencode(query, safe=",.()*:") if query else "")
         payload = json.dumps(body, allow_nan=False).encode() if body is not None else None
         status, data = self.transport(method, url, self._headers(prefer), payload)
+        tally = self.egress.setdefault(table_name, [0, 0])
+        tally[0] += 1
+        tally[1] += getattr(self.transport, "last_wire_bytes", len(data or b""))
         if status == 0 or status >= 400:
             try:
                 detail = json.loads(data or b"{}")

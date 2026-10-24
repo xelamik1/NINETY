@@ -6,6 +6,9 @@ Existing research commands remain available under `python -m ninety.cli`.
 """
 import argparse
 from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
+from pathlib import Path
 import sys
 from .runlog import RunLog
 from .settings import Settings
@@ -894,8 +897,25 @@ def main(argv=None, settings=None, store=None):
         print("FAILED: " + message[:300])
         return 1
     finally:
+        _log_egress(settings, store, args.command)
         if own_store:
             store.close()
+
+
+def _log_egress(settings, store, command):
+    """Append this command's Supabase download bytes per table to runtime/egress.log (free plan: 5 GB/month)."""
+    tally = getattr(store, "egress", None)
+    if not tally:
+        return
+    try:
+        path = Path(settings.local_db).parent / "egress.log"
+        line = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "command": command,
+                "bytes": sum(b for _, b in tally.values()),
+                "tables": {t: v for t, v in sorted(tally.items(), key=lambda kv: -kv[1][1])}}
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(line) + "\n")
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

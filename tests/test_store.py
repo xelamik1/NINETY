@@ -278,6 +278,43 @@ class SupabaseStoreTest(StoreContract, PagingContract, BatchContract, unittest.T
         with self.assertRaises(StoreError):
             SupabaseStore("http://evil.example.com", KEY)
 
+    def test_egress_is_tallied_per_table(self):
+        before = self.store.egress.get("leagues", [0, 0])[0]
+        self.store.select("leagues")
+        self.store.select("leagues")
+        requests, wire = self.store.egress["leagues"]
+        self.assertEqual(requests - before, 2)
+        self.assertGreater(wire, 0)
+
+    def test_transport_asks_for_gzip_and_unzips(self):
+        import gzip
+        from unittest import mock
+        from ninety.store.supabase import UrllibTransport
+        raw = json.dumps([{"league_id": "NBA"}] * 50).encode()
+
+        class Response:
+            status = 200
+            headers = {"Content-Encoding": "gzip"}
+            def __init__(self, request):
+                self.request = request
+            def read(self, n):
+                return gzip.compress(raw)
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        seen = {}
+        def fake_urlopen(request, timeout):
+            seen["encoding"] = request.get_header("Accept-encoding")
+            return Response(request)
+        transport = UrllibTransport()
+        with mock.patch("urllib.request.urlopen", fake_urlopen):
+            status, data = transport("GET", URL + "/rest/v1/leagues", {})
+        self.assertEqual((status, data), (200, raw))
+        self.assertEqual(seen["encoding"], "gzip")
+        self.assertLess(transport.last_wire_bytes, len(raw))
+
 
 class OpenStoreTest(unittest.TestCase):
     def test_local_default(self):
