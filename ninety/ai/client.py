@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from ..store.cache import cached_rows
 
 PROVIDERS = {
     "deepseek": {"url": "https://api.deepseek.com/chat/completions", "secret": "DEEPSEEK_API_KEY",
@@ -72,7 +73,8 @@ def month_spend(store, now=None):
     now = now or datetime.now(timezone.utc)
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     groups = {}
-    for row in store.select_all("ai_calls", order_by="created_at"):
+    # local cache: only rows inserted since the last check are downloaded (this read was ~half of all egress)
+    for row in cached_rows(store, "ai_calls", order_by="created_at"):
         created = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
         if created < start:
             continue
