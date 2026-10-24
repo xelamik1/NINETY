@@ -869,6 +869,10 @@ def menu():
 
 def main(argv=None, settings=None, store=None):
     argv = sys.argv[1:] if argv is None else argv
+    try:  # Windows consoles default to cp1252, which can't print "−" or "⚠" and used to fail the command
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command in (None, "help"):

@@ -215,8 +215,18 @@ def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None):
     prop_quotes: live Kalshi prop prices (never stored); props are priced at each quoted line."""
     by_id = {g["game_id"]: g for g in games}
     most_likely, candidates, passes = [], [], []
-    early = early_season_games(store, games, as_of or datetime.now(timezone.utc))
+    now = as_of or datetime.now(timezone.utc)
+    early = early_season_games(store, games, now)
+    # A started game's latest price is IN-PLAY (it knows the score); a pre-game forecast can't be compared to it.
+    # (as_of=None prices each forecast at its own made_at, which is always pre-game, so nothing to block)
+    started = set() if as_of is None else {
+        g["game_id"] for g in games
+        if g.get("status") not in (None, "scheduled", "delayed")
+        or (g.get("scheduled_at") and _instant(g["scheduled_at"]) <= as_of)}
     published = latest_published(store, list(by_id))
+    started_passes = [{"forecast": f, "decision": "pass", "reasons": ["game_started"]}
+                      for f in published if f["game_id"] in started]
+    published = [f for f in published if f["game_id"] not in started]
     price_cache = {}
     for f, quotes in prop_items(published, prop_quotes):
         if f["game_id"] in early:
@@ -249,4 +259,4 @@ def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None):
         else:
             best_per_bet[key] = item
     candidates = list(best_per_bet.values())
-    return most_likely, candidates, passes
+    return most_likely, candidates, passes + started_passes

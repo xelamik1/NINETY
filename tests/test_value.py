@@ -87,6 +87,22 @@ class ValueViewTest(unittest.TestCase):
     def view(self, as_of=None, min_edge=0.03):
         return value.value_view(self.store, [GAME], as_of=as_of, min_edge=min_edge)
 
+    def test_started_game_is_never_a_pick(self):
+        # after kickoff the latest price is in-play (it knows the score): comparing a pre-game forecast is meaningless
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.62)])
+        self.store.insert("price_snapshots", [price(1, "kalshi", "moneyline", GAME["home_id"], 0.30, 0.32,
+                                                    observed=TIP + timedelta(minutes=30)),
+                                              price(2, "kalshi", "moneyline", GAME["home_id"], 0.50, 0.52)])
+        for game, now in (({**GAME, "status": "live", "scheduled_at": TIP.isoformat()}, TIP + timedelta(minutes=40)),
+                          ({**GAME, "status": "scheduled", "scheduled_at": TIP.isoformat()}, TIP + timedelta(minutes=1))):
+            likely, picks, passes = value.value_view(self.store, [game], as_of=now)
+            self.assertEqual(picks, [])
+            self.assertEqual(likely, [])
+            self.assertEqual(passes[0]["reasons"], ["game_started"])
+        before = {**GAME, "status": "scheduled", "scheduled_at": TIP.isoformat()}
+        _, picks, _ = value.value_view(self.store, [before], as_of=TIP - timedelta(minutes=10))
+        self.assertEqual(len(picks), 1)
+
     def test_candidate_needs_edge_after_fee(self):
         self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.62),
                                         fc(2, "moneyline", GAME["away_id"], 0.38)])
