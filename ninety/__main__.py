@@ -74,6 +74,14 @@ def scorecard_command(ctx, args):
     return scorecard.describe(args.league, args.days, report)
 
 
+@command("market-gate", "Re-check which markets the model trails the live market on (no picks there). Autopilot does this daily.")
+def market_gate_command(ctx, args):
+    from .run import gate
+    result = gate.compute(ctx.store)
+    gate.write(gate.path_for(ctx.settings), result)
+    return gate.describe(result).replace("; ", "\n  ").replace(": ", ":\n  ", 1)
+
+
 @command("storage", "How full the brain is, how fast it grows, and days left on the free plan.", [])
 def storage_cmd(ctx, args):
     from .run import storage
@@ -438,8 +446,14 @@ def value_view_command(ctx, args):
         prop_quotes = kalshi_props.quotes(ctx.store, ctx.run, day, games)       # live, never stored
         player_names = {p["player_id"]: p["name"] for p in ctx.store.select_all(
             "players", {"league_id": "NBA"}, order_by="player_id")}
+    from .run import gate
+    market_gate = gate.read(gate.path_for(ctx.settings))      # written daily by the autopilot catch-up (C15)
+    sport = "SOCCER" if soccer else "NBA"
+    if market_gate:
+        market_gate = {**market_gate, "markets": {k: v for k, v in market_gate["markets"].items() if k.startswith(sport + ":")}}
     likely, picks, passes = value.value_view(ctx.store, games, as_of=datetime.now(timezone.utc), min_edge=args.min_edge,
-                                             prop_quotes=None if soccer else prop_quotes)
+                                             prop_quotes=None if soccer else prop_quotes,
+                                             behind=gate.behind_set(market_gate))
     by_id = {g["game_id"]: g for g in games}
 
     def label(f):
@@ -479,6 +493,7 @@ def value_view_command(ctx, args):
         for r in item["reasons"] or ["pass"]:
             reasons[r] = reasons.get(r, 0) + 1
     out.append("Passed: " + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
+    out.append(gate.describe(market_gate))
     if soccer:
         out.append("Soccer model = Poisson goals model (trained + approved; short live record: see `scorecard`); low_data clubs never get a pick.")
     out.append("Research only — not betting advice. Kalshi fee = 0.07·P·(1−P) rounded up (assumption; verify per series).")

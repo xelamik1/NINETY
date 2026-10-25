@@ -19,6 +19,7 @@ Fees:
 """
 from datetime import datetime, timezone
 import math
+from .gate import sport_of
 
 KALSHI_RATE = 0.07
 MAX_GAP = 0.10
@@ -79,9 +80,12 @@ def quote_for(forecast, prices, game):
     return out
 
 
-def assess(forecast, quotes, min_edge):
-    """-> dict with best quote, fee, edge, decision and reasons."""
+def assess(forecast, quotes, min_edge, behind=frozenset()):
+    """-> dict with best quote, fee, edge, decision and reasons.
+    behind: {(sport, market_type)} where the live scorecard shows the model trailing the market (run/gate.py)."""
     reasons = []
+    if (sport_of(forecast.get("league_id")), forecast["market_type"]) in behind:
+        reasons.append("behind_market")       # C15: live record says the price knows more here: never a pick
     if any("starters" in m for m in forecast.get("missing") or []):
         reasons.append("starters_unconfirmed")
     if any("few matches known" in m for m in forecast.get("missing") or []):
@@ -109,7 +113,8 @@ def assess(forecast, quotes, min_edge):
         reasons.append("fee_unknown")
     if best["edge"] > IMPLAUSIBLE_EDGE:
         reasons.append("implausible_edge")    # a liquid market is almost never this wrong: model error is likelier
-    blocking = {"wide_spread", "edge_below_threshold", "low_data", "early_season", "unproven_model", "implausible_edge"}
+    blocking = {"wide_spread", "edge_below_threshold", "low_data", "early_season", "unproven_model", "implausible_edge",
+                "behind_market"}
     decision = "value_candidate" if not (blocking & set(reasons)) else "pass"
     return {"decision": decision, "reasons": reasons, "best": best}
 
@@ -210,7 +215,7 @@ def prop_items(forecasts, prop_quotes):
     return out
 
 
-def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None):
+def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None, behind=frozenset()):
     """-> (most_likely, candidates, passes). Each item: forecast + assessment.
     prop_quotes: live Kalshi prop prices (never stored); props are priced at each quoted line."""
     by_id = {g["game_id"]: g for g in games}
@@ -231,7 +236,7 @@ def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None):
     for f, quotes in prop_items(published, prop_quotes):
         if f["game_id"] in early:
             f = {**f, "missing": list(f.get("missing") or []) + ["early season (checked at view time)"]}
-        result = assess(f, quotes, min_edge)
+        result = assess(f, quotes, min_edge, behind)
         item = {"forecast": f, **result}
         (candidates if result["decision"] == "value_candidate" else passes).append(item)
     for f in published:
@@ -244,7 +249,7 @@ def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None):
         key = (f["game_id"], moment)
         if key not in price_cache:                     # one read per game (and moment), not per forecast
             price_cache[key] = latest_prices(store, f["game_id"], moment)
-        result = assess(f, quote_for(f, price_cache[key], game), min_edge)
+        result = assess(f, quote_for(f, price_cache[key], game), min_edge, behind)
         item = {"forecast": f, **result}
         (candidates if result["decision"] == "value_candidate" else passes).append(item)
     most_likely = main_lines(candidates + passes)

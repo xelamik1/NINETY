@@ -116,6 +116,10 @@ def default_actions(settings):
             run.count("scorecard_games", vm["n"])
             run.note(f"scorecard NBA 14d: moneyline model {vm['model']:.3f} vs market {vm['market']:.3f} "
                       f"({vm['mean_difference']:+.3f} ± {vm['se']:.3f}, n={vm['n']})")
+        from . import gate                                # C15: markets where the model trails the market
+        market_gate = gate.compute(store, now=now)
+        gate.write(gate.path_for(settings), market_gate)
+        run.note(gate.describe(market_gate))
         report = storage.check(store, now=now)          # storage watch (C11), once a day
         if report["warn"]:
             run.note(storage.describe(report).replace("\n", " "))
