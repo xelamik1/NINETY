@@ -105,11 +105,26 @@ def score_soccer_game(store, game, result):
     if set(mk) >= {game["home_id"], game["away_id"], "draw"}:
         total = sum(mk[k] for k in (game["home_id"], game["away_id"], "draw"))
         out["match_result"]["market"] = _ll(mk[actual] / total)
+    # goals total: Kalshi's main line (mid closest to 50%) among lines the model priced
+    over = {r["line"]: r["probability"] for r in rows if r["market_type"] == "total" and r["selection"] == "over"}
+    lines = [q for q in prices if q["market_type"] == "total" and q["selection"] == "over" and q["line"] in over]
+    if lines:
+        main = min(lines, key=lambda q: (abs(q["mid"] - 0.5), q["line"]))
+        y = hs + as_ > main["line"]                      # soccer lines are x.5: no push
+        p = over[main["line"]]
+        out["total"] = {"model": _ll(p if y else 1 - p), "market": _ll(main["mid"] if y else 1 - main["mid"]),
+                        "p": p, "y": y, "line": main["line"]}
+    btts = next((r["probability"] for r in rows if r["market_type"] == "btts" and r["selection"] == "btts_yes"), None)
+    if btts is not None:
+        y = hs > 0 and as_ > 0
+        q = next((q["mid"] for q in prices if q["market_type"] == "btts" and q["selection"] == "btts_yes"), None)
+        out["btts"] = {"model": _ll(btts if y else 1 - btts), "market": None if q is None else _ll(q if y else 1 - q),
+                       "p": btts, "y": y}
     return out
 
 
-def scorecard(store, league="NBA", days=14, now=None):
-    """-> {market: {"n", "model_log_loss", "market": {...paired...} or None, "calibration"}} over finished games."""
+def graded(store, league="NBA", days=14, now=None):
+    """-> {market: [per-game {"model", "market", "p", "y"}]} over finished games (one per game per market)."""
     from ..models.soccer import regulation
     now = now or datetime.now(timezone.utc)
     latest = {}
@@ -125,6 +140,10 @@ def scorecard(store, league="NBA", days=14, now=None):
             scored = score_soccer_game(store, g, reg) if reg else {}
         for market, s in scored.items():
             per.setdefault(market, []).append(s)
+    return per
+
+
+def summarise(per):
     report = {}
     for market, items in per.items():
         model = [s["model"] for s in items]
@@ -137,6 +156,11 @@ def scorecard(store, league="NBA", days=14, now=None):
                           if both else None),
             "calibration": metrics.calibration([(s["p"], s["y"]) for s in items], bins=5)}
     return report
+
+
+def scorecard(store, league="NBA", days=14, now=None):
+    """-> {market: {"n", "model_log_loss", "market": {...paired...} or None, "calibration"}} over finished games."""
+    return summarise(graded(store, league, days, now))
 
 
 def describe(league, days, report):

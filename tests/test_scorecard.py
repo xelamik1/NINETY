@@ -55,8 +55,28 @@ class ScorecardTest(unittest.TestCase):
         self.assertIn("one forecast per game", text)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class SoccerMarketsTest(unittest.TestCase):
+    def test_total_main_line_and_btts(self):
+        from unittest import mock
+        game = {"home_id": "soc:team:1", "away_id": "soc:team:2"}
+        rows = [{"market_type": "1x2", "selection": s, "line": None, "probability": p}
+                for s, p in (("soc:team:1", 0.5), ("draw", 0.25), ("soc:team:2", 0.25))]
+        rows += [{"market_type": "total", "selection": "over", "line": 2.5, "probability": 0.55},
+                 {"market_type": "total", "selection": "over", "line": 3.5, "probability": 0.30},
+                 {"market_type": "btts", "selection": "btts_yes", "line": None, "probability": 0.6}]
+        prices = [{"market_type": "total", "selection": "over", "line": 2.5, "mid": 0.52},
+                  {"market_type": "total", "selection": "over", "line": 3.5, "mid": 0.28},
+                  {"market_type": "btts", "selection": "btts_yes", "line": None, "mid": 0.55}]
+        with mock.patch.object(scorecard, "final_batch", return_value=rows), \
+                mock.patch.object(scorecard, "closing_prices", return_value=prices):
+            out = scorecard.score_soccer_game(None, game, (2, 1))
+        self.assertEqual(out["total"]["line"], 2.5)                    # main line = mid closest to 50%
+        self.assertTrue(out["total"]["y"])                             # 3 goals > 2.5
+        self.assertAlmostEqual(out["total"]["model"], -math.log(0.55), places=6)
+        self.assertAlmostEqual(out["total"]["market"], -math.log(0.52), places=6)
+        self.assertAlmostEqual(out["btts"]["model"], -math.log(0.6), places=6)
+        self.assertAlmostEqual(out["btts"]["market"], -math.log(0.55), places=6)
+        self.assertIsNone(out["match_result"]["market"])               # no 1X2 prices -> model-only
 
 
 class MarketBlendTest(unittest.TestCase):
