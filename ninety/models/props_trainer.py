@@ -48,7 +48,9 @@ def cases(games, by_game, labels, sample_every=SAMPLE_EVERY):
         priors = prop_priors(earlier, by_game)
         for team_id in (g["home_id"], g["away_id"]):
             players, team_games = player_histories(earlier, by_game, team_id)
-            packet = {"availability": {}, "players": {team_id: players}, "team_recent_games": {team_id: team_games},
+            starters = sorted(r["player_id"] for r in by_game.get(g["game_id"], []) if r["team_id"] == team_id and r.get("starter"))
+            confirmed = {team_id: {"starters": starters, "starters_kind": "confirmed", "injuries": []}} if len(starters) == 5 else {}
+            packet = {"availability": confirmed, "players": {team_id: players}, "team_recent_games": {team_id: team_games},
                       "prop_priors": priors, "player_long": player_long_rates(earlier, by_game, set(players))}
             for r in by_game.get(g["game_id"], []):
                 if r["team_id"] != team_id or r["did_not_play"] or not r["minutes_seconds"] or r["player_id"] not in players:
