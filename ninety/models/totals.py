@@ -39,9 +39,14 @@ class TotalsParams:
                                 # (0 = ignore absences, exactly the pre-C4 model)
     roster_weight: float = 0.0  # C4a: at a team's first game of a season, offense moves by weight x the
                                 # summer change in its top-8 player value (0 = the pre-C4a model)
+    early_boost: float = 0.0    # C18: learn team strength faster while a team's season is young: rate_lr x
+    early_games: int = 20       # (1 + boost x (1 - games played this season / early_games)), fading to x1
 
     def as_dict(self):
-        return asdict(self)
+        d = asdict(self)
+        if not d["early_boost"]:
+            del d["early_boost"], d["early_games"]     # keeps pre-C18 version ids (and frozen forecasts) unchanged
+        return d
 
     def version_id(self, league_id="NBA"):
         digest = hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:10]
@@ -59,7 +64,7 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
     absences = absences or {}
     season_changes = season_changes or {}
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
-    off, deff, pace, season_of = {}, {}, {}, {}
+    off, deff, pace, season_of, played = {}, {}, {}, {}, {}
     league_rate, league_pace = START_RATE, START_PACE
     out = []
     for g in ordered:
@@ -69,10 +74,13 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
                 off[t] = off.get(t, 0.0) * params.carry_over
                 deff[t] = deff.get(t, 0.0) * params.carry_over
                 pace[t] = pace.get(t, 0.0) * params.carry_over
+                played[t] = 0
                 if params.roster_weight:
                     change = (season_changes.get((t, g["season"])) or {}).get("delta") or 0.0
                     off[t] += params.roster_weight * change * 100 / league_pace     # points/game -> per 100 poss
             season_of[t] = g["season"]
+        boost = {t: 1.0 + params.early_boost * max(0.0, 1.0 - played.get(t, 0) / params.early_games)
+                 for t in (h, a)} if params.early_boost else {h: 1.0, a: 1.0}
         edge = 0.0 if g.get("neutral_site") else params.home_edge / 2
         poss = league_pace + pace.get(h, 0.0) + pace.get(a, 0.0)
         rate_h = league_rate + off.get(h, 0.0) + deff.get(a, 0.0) + edge
@@ -93,6 +101,8 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
                     "possessions_known": with_box})
         if g["game_id"] in no_update:
             continue
+        for t in (h, a):
+            played[t] = played.get(t, 0) + 1
         if with_box:
             actual_poss = (box_h["possessions"] + box_a["possessions"]) / 2
         else:
@@ -105,13 +115,20 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
         deff[a] = deff.get(a, 0.0) + params.rate_lr * err_h
         off[a] = off.get(a, 0.0) + params.rate_lr * err_a
         deff[h] = deff.get(h, 0.0) + params.rate_lr * err_a
+        if params.early_boost:
+            # C18: extra early-season learning for team STRENGTH (offense minus defense) only; the scoring
+            # level (offense plus defense, what totals depend on) keeps its normal speed
+            for t, own, other in ((h, err_h, err_a), (a, err_a, err_h)):
+                extra = params.rate_lr * (boost[t] - 1.0) * (own - other) / 2
+                off[t] += extra
+                deff[t] -= extra
         if with_box:
             pace_poss = actual_poss
             if params.ot_adjust:
                 minutes = 48 + 5 * max(0, (g.get("period") or 4) - 4)       # each overtime adds 5 minutes
                 pace_poss = actual_poss * 48 / minutes
             err_p = pace_poss - poss
-            pace[h] = pace.get(h, 0.0) + params.pace_lr * err_p / 2
+            pace[h] = pace.get(h, 0.0) + params.pace_lr * err_p / 2        # pace already learns fast: no boost
             pace[a] = pace.get(a, 0.0) + params.pace_lr * err_p / 2
             league_pace += params.league_lr * err_p
         league_rate += params.league_lr * ((got_h + got_a) / 2 - league_rate)
