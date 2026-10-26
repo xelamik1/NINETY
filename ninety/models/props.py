@@ -24,6 +24,7 @@ DISPERSION = {"pts": 12.0, "reb": 14.0, "ast": 10.0, "fg3m": 20.0, "pra": 14.0} 
 MAX_COUNT = {"pts": 75, "reb": 35, "ast": 30, "fg3m": 15, "pra": 100}
 OUT_STATUSES = ("out", "doubtful")
 LONG_MIN_MINUTES = 300          # C5b: long-run minutes needed before a player's own rate replaces the league prior
+ROLE_GAMES = 2                  # C5c: recent games in tonight's role needed to use that role's minutes
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,8 @@ class PropsParams:
     dispersion_scale: float = 1.0   # C5a: x the negative-binomial size per stat (higher = narrower counts)
     own_prior: bool = False         # C5b: shrink toward the player's own long-run rate, not the league's
     long_minutes_weight: float = 0.0  # C5b2: expected minutes = blend of recent and long-run minutes per game
+    role_minutes: bool = False      # C5c: with CONFIRMED starters, minutes come from his games in tonight's role
+    new_starter_bump: float = 0.0   # C5c: minutes added for a confirmed starter with < ROLE_GAMES recent starts
 
     def as_dict(self):
         d = asdict(self)
@@ -44,6 +47,10 @@ class PropsParams:
             del d["own_prior"]            # same for pre-C5b versions
         if not d["long_minutes_weight"]:
             del d["long_minutes_weight"]
+        if not d["role_minutes"]:
+            del d["role_minutes"]         # same for pre-C5c versions
+        if not d["new_starter_bump"]:
+            del d["new_starter_bump"]
         return d
 
     def version_id(self, league_id="NBA"):
@@ -98,8 +105,18 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
     if params.long_minutes_weight and long_games >= 10:
         # season starts / rest weeks make the last few games a poor guide to a regular's minutes
         mean_min = (1 - params.long_minutes_weight) * mean_min + params.long_minutes_weight * long["minutes"] / long_games
+    role, basis = tonight_role(packet, team_id, player_id) if params.role_minutes else None, "recent"
+    if role is not None:
+        # C5c: a player's minutes depend on his role; a bench player who starts tonight plays ~7 more minutes
+        same = [r["minutes"] for r in played if r.get("starter") is (role == "starter")]
+        if len(same) >= ROLE_GAMES:
+            mean_min, basis = sum(same) / len(same), role
+            if len(same) >= 3:
+                minutes = same
+        elif role == "starter":
+            mean_min, basis = min(48.0, mean_min + params.new_starter_bump), "new starter"
     sd_min = max(params.min_minutes_sd, (sum((m - mean_min) ** 2 for m in minutes) / max(1, len(minutes) - 1)) ** 0.5)
-    total_stat, total_min = sum(r["stats"][stat] for r in played), sum(minutes)
+    total_stat, total_min = sum(r["stats"][stat] for r in played), sum(r["minutes"] for r in played)
     rate = (total_stat + prior * params.prior_minutes) / (total_min + params.prior_minutes)
     # minutes bins: normal(mean, sd) cut to [0, 48 + overtime], weights per bin
     bins, weights = [], []
@@ -123,7 +140,17 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
     info = {"p_play": round(min(1.0, p_play), 3), "minutes_mean": round(mean_min, 2), "minutes_sd": round(sd_min, 2),
             "rate_per_min": round(rate, 4), "league_rate": round(prior, 4), "games_used": len(played),
             "status": status or "not listed"}
+    if params.role_minutes:
+        info["minutes_basis"] = basis      # only role versions: older versions keep identical inputs (no re-freeze)
     return dist, info
+
+
+def tonight_role(packet, team_id, player_id):
+    """'starter' / 'bench' from CONFIRMED starters at the cutoff; None when not confirmed (projections never count)."""
+    info = (packet.get("availability") or {}).get(team_id) or {}
+    if info.get("starters_kind") != "confirmed" or len(info.get("starters") or []) != 5:
+        return None
+    return "starter" if player_id in info["starters"] else "bench"
 
 
 def mean(dist):

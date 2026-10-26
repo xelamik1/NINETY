@@ -180,3 +180,39 @@ class PropsPipelineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoleMinutesTest(unittest.TestCase):
+    """C5c: minutes follow tonight's CONFIRMED role; unknown or projected starters change nothing."""
+    def packet(self, starters=None, kind="confirmed"):
+        rows = []
+        for i in range(8):     # 4 games starting at 34 min, 4 off the bench at 20 min
+            start = i % 2 == 0
+            rows.append({"game_id": f"g{i}", "did_not_play": False, "minutes": 34.0 if start else 20.0, "starter": start,
+                         "stats": {s: 10 for s in props.STATS}})
+        bench = [{"game_id": f"g{i}", "did_not_play": False, "minutes": 18.0, "starter": False,
+                  "stats": {s: 5 for s in props.STATS}} for i in range(8)]
+        avail = {} if starters is None else {HOME: {"starters": starters, "starters_kind": kind, "injuries": []}}
+        return {"availability": avail, "players": {HOME: {"swing": rows, "sixth": bench}},
+                "team_recent_games": {HOME: [f"g{i}" for i in range(8)]}, "prop_priors": {s: 0.4 for s in props.STATS},
+                "player_long": {}}
+
+    def minutes(self, packet, player, params):
+        _, info = props.predict_player(packet, HOME, player, "pts", params)
+        return info["minutes_mean"], info.get("minutes_basis")
+
+    def test_role_from_confirmed_starters(self):
+        on = props.PropsParams(role_minutes=True, new_starter_bump=6.0)
+        five = ["swing", "a", "b", "c", "d"]
+        self.assertEqual(self.minutes(self.packet(five), "swing", on), (34.0, "starter"))
+        self.assertEqual(self.minutes(self.packet(["a", "b", "c", "d", "e"]), "swing", on), (20.0, "bench"))
+        self.assertEqual(self.minutes(self.packet(["sixth", "a", "b", "c", "d"]), "sixth", on), (24.0, "new starter"))
+
+    def test_unknown_or_projected_changes_nothing(self):
+        on = props.PropsParams(role_minutes=True, new_starter_bump=6.0)
+        off = props.PropsParams()
+        self.assertEqual(self.minutes(self.packet(), "swing", on), (27.0, "recent"))
+        self.assertEqual(self.minutes(self.packet(["swing", "a", "b", "c", "d"], kind="projected"), "swing", on), (27.0, "recent"))
+        self.assertEqual(self.minutes(self.packet(["swing", "a", "b", "c", "d"]), "swing", off), (27.0, None))   # old inputs unchanged
+        self.assertNotIn("role_minutes", off.as_dict())                    # old version ids unchanged
+        self.assertNotEqual(on.version_id(), off.version_id())

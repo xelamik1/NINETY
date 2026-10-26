@@ -165,6 +165,7 @@ def player_histories(history, by_game, team_id, roster=None):
 def _history_row(game_id, r):
     minutes = None if r["minutes_seconds"] is None else r["minutes_seconds"] / 60
     return {"game_id": game_id, "did_not_play": bool(r["did_not_play"]), "minutes": minutes,
+            "starter": r.get("starter"),
             "stats": {stat: _stat_value(r["stats"] or {}, stat) for stat in PROP_STATS}}
 
 

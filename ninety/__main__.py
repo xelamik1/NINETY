@@ -626,7 +626,9 @@ def _fmt_metrics(name, m):
          [(("--kind",), {"default": "elo", "choices": ["elo", "totals", "soccer", "props", "corners"], "help": "which model"}),
           (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league (soccer: all competitions)"}),
           (("--lineups",), {"action": "store_true",
-                            "help": "soccer: keep the champion's settings, search only the starting-XI weight (C16)"})])
+                            "help": "soccer: keep the champion's settings, search only the starting-XI weight (C16)"}),
+          (("--roles",), {"action": "store_true",
+                          "help": "props: keep the champion's settings, search only role-aware minutes (C5c)"})])
 def train_command(ctx, args):
     from .models import trainer
     if args.kind == "totals":
@@ -634,7 +636,7 @@ def train_command(ctx, args):
     if args.kind == "soccer":
         return _train_soccer(ctx, lineups=args.lineups)
     if args.kind == "props":
-        return _train_props(ctx)
+        return _train_props(ctx, roles=args.roles)
     if args.kind == "corners":
         return _train_corners(ctx)
     version_id, r = trainer.run_training(ctx.store, ctx.run)
@@ -744,9 +746,9 @@ def _train_corners(ctx):
     return "\n".join(lines)
 
 
-def _train_props(ctx):
+def _train_props(ctx, roles=False):
     from .models import props_trainer
-    version_id, r = props_trainer.run_training(ctx.store, ctx.run)
+    version_id, r = props_trainer.run_training(ctx.store, ctx.run, roles=roles)
     d = r["paired_vs_default"]
     verdict = {"A better": "this model is better", "B better": "this model is WORSE",
                "not distinguishable": "not distinguishable yet"}.get(d.get("verdict"), "n/a")

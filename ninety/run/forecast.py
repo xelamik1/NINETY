@@ -240,6 +240,7 @@ def prop_rows(store, game, packet, horizon, now, run_id):
     from ..models.props import main_line
     chosen = plugins.resolve(store, "props_baseline", game["league_id"])
     ensure_registered(store, chosen, game["league_id"])
+    uses_roles = bool(getattr(chosen["params"], "role_minutes", False))
     rows = []
     for team_id, players in packet["players"].items():
         for player_id in sorted(players):
@@ -264,8 +265,9 @@ def prop_rows(store, game, packet, horizon, now, run_id):
                              "probability": round(dist.prob_over(line), 6), "push_probability": 0.0,
                              "distribution": compact_pmf(dist.pmf, stat),
                              "model_version": chosen["version_id"], "inputs": inputs, "inputs_hash": inputs_hash,
-                             # only what THIS model depends on (it doesn't use starters yet)
-                             "missing": [m for m in packet["missing"] if "injury" in m],
+                             # only what THIS model depends on (starters only for role-aware versions, C5c)
+                             "missing": [m for m in packet["missing"] if "injury" in m
+                                         or (uses_roles and "starters" in m)],
                              "decision": "research", "pass_reasons": [], "cutoff_at": packet["cutoff"],
                              "made_at": now.isoformat(), "scheduled_at": game["scheduled_at"]})
     return rows

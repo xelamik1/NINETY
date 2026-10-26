@@ -21,6 +21,7 @@ GRID = {"prior_minutes": (50.0, 150.0, 400.0), "min_minutes_sd": (3.0, 5.0),
         "dispersion_scale": (0.8, 1.0, 1.3), "own_prior": (True,),       # C5b: shrink toward the player's own rate
         "long_minutes_weight": (0.0, 0.3, 0.6)}                           # C5b2
 EPS = 1e-9
+ROLE_GRID = ((False, 0.0), (True, 6.0), (True, 8.0), (True, 10.0), (True, 12.0))   # C5c: (role_minutes, new_starter_bump)
 
 
 def candidates():
@@ -48,7 +49,9 @@ def cases(games, by_game, labels, sample_every=SAMPLE_EVERY):
         priors = prop_priors(earlier, by_game)
         for team_id in (g["home_id"], g["away_id"]):
             players, team_games = player_histories(earlier, by_game, team_id)
-            packet = {"availability": {}, "players": {team_id: players}, "team_recent_games": {team_id: team_games},
+            starters = sorted(r["player_id"] for r in by_game.get(g["game_id"], []) if r["team_id"] == team_id and r.get("starter"))
+            confirmed = {team_id: {"starters": starters, "starters_kind": "confirmed", "injuries": []}} if len(starters) == 5 else {}
+            packet = {"availability": confirmed, "players": {team_id: players}, "team_recent_games": {team_id: team_games},
                       "prop_priors": priors, "player_long": player_long_rates(earlier, by_game, set(players))}
             for r in by_game.get(g["game_id"], []):
                 if r["team_id"] != team_id or r["did_not_play"] or not r["minutes_seconds"] or r["player_id"] not in players:
@@ -99,7 +102,8 @@ def train(games, by_game, grid=None, compare=None):
             "trained_through": max(g["scheduled_at"] for g in games if labels[g["game_id"]].startswith("dev:"))}
 
 
-def run_training(store, run, league_id="NBA"):
+def run_training(store, run, league_id="NBA", roles=False):
+    """roles=True (C5c): keep the champion's settings, search only the role-aware minutes settings."""
     from ..features.nba import _logs_by_game
     from .boxsums import league_log_rows
     from .games import finished_games
@@ -109,7 +113,13 @@ def run_training(store, run, league_id="NBA"):
     run.count("games", len(games))
     current = store.select("model_versions", {"league_id": league_id, "kind": "props_baseline", "status": "champion"}, limit=1)
     compare = PropsParams(**{k: v for k, v in current[0]["params"].items() if k in PropsParams.__dataclass_fields__}) if current else None
-    report = train(games, by_game, compare=compare)
+    if roles:
+        from dataclasses import replace
+        base = compare or PropsParams()
+        grid = [replace(base, role_minutes=r, new_starter_bump=b) for r, b in ROLE_GRID]
+        report = train(games, by_game, grid=grid, compare=compare)
+    else:
+        report = train(games, by_game, compare=compare)
     report["compared_with"] = current[0]["version_id"] if current else "default settings"
     params = PropsParams(**report["params"])
     row = {"version_id": f"{params.version_id(league_id)}-d{report['data_hash'][:8]}", "league_id": league_id,
