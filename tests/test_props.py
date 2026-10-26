@@ -199,7 +199,7 @@ class RoleMinutesTest(unittest.TestCase):
 
     def minutes(self, packet, player, params):
         _, info = props.predict_player(packet, HOME, player, "pts", params)
-        return info["minutes_mean"], info["minutes_basis"]
+        return info["minutes_mean"], info.get("minutes_basis")
 
     def test_role_from_confirmed_starters(self):
         on = props.PropsParams(role_minutes=True, new_starter_bump=6.0)
@@ -213,6 +213,6 @@ class RoleMinutesTest(unittest.TestCase):
         off = props.PropsParams()
         self.assertEqual(self.minutes(self.packet(), "swing", on), (27.0, "recent"))
         self.assertEqual(self.minutes(self.packet(["swing", "a", "b", "c", "d"], kind="projected"), "swing", on), (27.0, "recent"))
-        self.assertEqual(self.minutes(self.packet(["swing", "a", "b", "c", "d"]), "swing", off), (27.0, "recent"))
+        self.assertEqual(self.minutes(self.packet(["swing", "a", "b", "c", "d"]), "swing", off), (27.0, None))   # old inputs unchanged
         self.assertNotIn("role_minutes", off.as_dict())                    # old version ids unchanged
         self.assertNotEqual(on.version_id(), off.version_id())

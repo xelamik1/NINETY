@@ -139,7 +139,9 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
     dist = CountDistribution(pmf=pmf, stat=stat, player_id=player_id, model_version=version_id or params.version_id())
     info = {"p_play": round(min(1.0, p_play), 3), "minutes_mean": round(mean_min, 2), "minutes_sd": round(sd_min, 2),
             "rate_per_min": round(rate, 4), "league_rate": round(prior, 4), "games_used": len(played),
-            "status": status or "not listed", "minutes_basis": basis}
+            "status": status or "not listed"}
+    if params.role_minutes:
+        info["minutes_basis"] = basis      # only role versions: older versions keep identical inputs (no re-freeze)
     return dist, info
 
 
