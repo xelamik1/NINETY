@@ -97,3 +97,68 @@ def live_share(logs_for_team, history, team_id, starters):
     _, raws = history_shares(mine, {team_id: logs_for_team})
     raw = share([logs_for_team[g["game_id"]] for g in mine], starters)
     return None if raw is None else centred(raw, raws.get(team_id, []))
+
+
+# ---- live use (forecasts) ----
+
+def history_path(settings):
+    from pathlib import Path
+    return Path(settings.local_db).parent / "soccer-xi-history.json"
+
+
+def write_history(path, shares, now):
+    """Daily (autopilot catch-up): past matches' XI shares, so a forecast replay needn't read every club's lines."""
+    import json
+    import os
+    from pathlib import Path
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"computed_at": now.isoformat(), "shares": shares}, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def read_history(path):
+    """-> {game_id: {team_id: xi_share}}; {} when missing or unreadable (then history gets no adjustment)."""
+    import json
+    from pathlib import Path
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        return data["shares"] if isinstance(data.get("shares"), dict) else {}
+    except (OSError, ValueError, KeyError, AttributeError):
+        return {}
+
+
+def xi_at(store, game_id, team_id, cutoff):
+    """The newest published starting XI stored at or before the cutoff -> list of 11 player ids, or None."""
+    rows = [r for r in store.select("availability", {"game_id": game_id, "team_id": team_id, "status": "starting"},
+                                    order_by="observed_at", descending=True, limit=60)
+            if _instant(r["observed_at"]) <= cutoff]
+    if not rows:
+        return None
+    newest = rows[0]["observed_at"]
+    xi = sorted({r["player_id"] for r in rows if r["observed_at"] == newest})
+    return xi if len(xi) == XI else None
+
+
+def packet_lineups(store, game, history, cutoff, history_shares):
+    """-> (lineups for replay, {team_id: xi_share or None}, missing notes) for one match being forecast."""
+    lineups = {gid: v for gid, v in history_shares.items()}
+    detail, notes, live = {}, [], {}
+    for side, team in (("home", game["home_id"]), ("away", game["away_id"])):
+        starters = xi_at(store, game["game_id"], team, cutoff)
+        if starters is None:
+            detail[team] = None
+            notes.append(f"{side}: starting XI not published yet - no lineup adjustment")
+            continue
+        value = live_share(team_logs(store, [team]).get(team, {}), history, team, starters)
+        detail[team] = None if value is None else round(value, 4)
+        if value is None:
+            notes.append(f"{side}: XI published but too few earlier player lines to rate it")
+        else:
+            live[team] = value
+    if live:
+        lineups[game["game_id"]] = live
+    if not history_shares:
+        notes.append("past XI shares unavailable (autopilot catch-up writes them daily)")
+    return lineups, detail, notes

@@ -210,7 +210,7 @@ class SoccerPlugin:
     def predict(packet, params, version_id=""):
         stub = {k: packet[k] for k in ("game_id", "league_id", "season", "scheduled_at", "home_id", "away_id")}
         stub.update({"neutral_site": packet.get("neutral_site"), "status": "scheduled", "raw": {}})
-        rows = replay(packet["history"] + [stub], params)
+        rows = replay(packet["history"] + [stub], params, lineups=packet.get("lineups"))
         row = next(r for r in reversed(rows) if r["game_id"] == packet["game_id"])
         total = row["home_exp"] + row["away_exp"]
         return ScoreDistribution(home_mean=row["home_exp"], away_mean=row["away_exp"], total_sd=math.sqrt(total),

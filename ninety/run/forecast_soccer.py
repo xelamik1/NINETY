@@ -11,6 +11,7 @@ No AI explanations yet: the soccer prompt layers are step P10.9.
 from datetime import datetime, timezone
 import hashlib
 import json
+from ..features import soccer_lineup
 from ..features.soccer import all_observations, game_packet
 from ..models import plugins
 from ..models.soccer import SoccerGrid
@@ -63,10 +64,15 @@ def corner_rows(store, game, packet, add):
     return dist
 
 
-def forecast_game(store, game, now, run_id, observations=None, context=None):
+def forecast_game(store, game, now, run_id, observations=None, context=None, xi_history=None):
     packet = game_packet(store, game, now, observations)
     chosen = plugins.resolve(store, "soccer_poisson", game["league_id"])
     ensure_registered(store, chosen, game["league_id"])
+    xi_detail = None
+    if getattr(chosen["params"], "lineup_weight", 0.0):     # C16: this version reads the starting XIs
+        lineups, xi_detail, notes = soccer_lineup.packet_lineups(store, game, packet["history"], now, xi_history or {})
+        packet = {**packet, "lineups": lineups,
+                  "missing": [m for m in packet["missing"] if not m.startswith("lineups and injuries")] + notes}
     dist = chosen["plugin"].predict(packet, chosen["params"], chosen["version_id"])
     grid = SoccerGrid(dist.home_mean, dist.away_mean, getattr(chosen["params"], "goal_size", 0.0))
     if context is not None:
@@ -76,6 +82,8 @@ def forecast_game(store, game, now, run_id, observations=None, context=None):
               "cutoff": packet["cutoff"], "history_games": len(packet["history"]),
               "history_fingerprint": _hash([(g["game_id"], g["raw"].get("regulation_score")) for g in packet["history"]])[:16],
               "matches_known": packet["matches_known"]}
+    if xi_detail is not None:
+        inputs["xi_share"] = xi_detail                       # a new XI = new inputs = a new frozen forecast
     inputs_hash = _hash({k: v for k, v in inputs.items() if k != "cutoff"})
     distribution = {"home_mean": round(dist.home_mean, 4), "away_mean": round(dist.away_mean, 4),
                     "total_sd": round(dist.total_sd, 4), "margin_sd": round(dist.margin_sd, 4), "family": "poisson",
@@ -124,7 +132,15 @@ def run_slate(store, run, competition, day, now=None, fetch=None, settings=None,
     now = now or datetime.now(timezone.utc)
     kw = {"fetch": fetch} if fetch else {}
     games = slate.pull(store, run, competition, day, now=now, standings=False, **kw)
+    rows, refused = forecast_games(store, run, games, now, settings, explain, ai_client)
+    return games, rows, refused
+
+
+def forecast_games(store, run, games, now, settings=None, explain=True, ai_client=None):
+    """Freeze forecasts for already-stored matches (no slate pull). -> (rows, refused). Used by run_slate
+    and by the autopilot right after a starting XI is published (C16)."""
     observations = all_observations(store)
+    xi_history = soccer_lineup.read_history(soccer_lineup.history_path(settings)) if settings is not None else {}
     all_rows, refused = [], []
     for game in games:
         if game["status"] != "scheduled" or now >= _instant(game["scheduled_at"]):
@@ -132,7 +148,7 @@ def run_slate(store, run, competition, day, now=None, fetch=None, settings=None,
             run.count("not_pregame", 1)
             continue
         context = {}
-        rows = forecast_game(store, game, now, run.run_id, observations, context)
+        rows = forecast_game(store, game, now, run.run_id, observations, context, xi_history)
         known = store.get_many("forecasts", [r["forecast_id"] for r in rows])
         fresh = [r for r in rows if r["forecast_id"] not in known]
         if explain and fresh:
@@ -147,4 +163,9 @@ def run_slate(store, run, competition, day, now=None, fetch=None, settings=None,
         run.count("forecasts_unchanged", len(rows) - new)
         run.count("games_forecast", 1)
         all_rows.extend(rows)
-    return games, all_rows, refused
+    return all_rows, refused
+
+
+def uses_lineups(store, league_id):
+    """True when the version that forecasts this competition reads starting XIs (lineup_weight > 0)."""
+    return bool(getattr(plugins.resolve(store, "soccer_poisson", league_id)["params"], "lineup_weight", 0.0))
