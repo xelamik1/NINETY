@@ -624,13 +624,15 @@ def _fmt_metrics(name, m):
 
 @command("train", "Fit a model's settings on past games (time-ordered) and save it as a challenger.",
          [(("--kind",), {"default": "elo", "choices": ["elo", "totals", "soccer", "props", "corners"], "help": "which model"}),
-          (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league (soccer: all competitions)"})])
+          (("--league",), {"default": "NBA", "choices": ["NBA"], "help": "league (soccer: all competitions)"}),
+          (("--lineups",), {"action": "store_true",
+                            "help": "soccer: keep the champion's settings, search only the starting-XI weight (C16)"})])
 def train_command(ctx, args):
     from .models import trainer
     if args.kind == "totals":
         return _train_totals(ctx)
     if args.kind == "soccer":
-        return _train_soccer(ctx)
+        return _train_soccer(ctx, lineups=args.lineups)
     if args.kind == "props":
         return _train_props(ctx)
     if args.kind == "corners":
@@ -764,9 +766,9 @@ def _train_props(ctx):
     return "\n".join(lines)
 
 
-def _train_soccer(ctx):
+def _train_soccer(ctx, lineups=False):
     from .models import soccer_trainer
-    versions, r = soccer_trainer.run_training(ctx.store, ctx.run)
+    versions, r = soccer_trainer.run_training(ctx.store, ctx.run, lineups=lineups)
     b = r["blocks"]
 
     def fmt(label, m):
@@ -795,8 +797,10 @@ def _train_soccer(ctx):
              f"  BTTS on locked: happened {r['locked']['btts_rate']:.0%}, predicted {r['locked']['btts_predicted']:.0%}",
              "Paired on the same locked matches (negative = this model better):",
              paired("vs default settings", r["paired"]["vs_default_settings"]),
-             paired("vs base rates", r["paired"]["vs_base_rates"]),
-             "Locked by competition:"]
+             paired("vs base rates", r["paired"]["vs_base_rates"])]
+    if r.get("vs_same_without_lineups"):
+        lines.append(paired("vs same settings WITHOUT the starting-XI term", r["vs_same_without_lineups"]))
+    lines.append("Locked by competition:")
     for comp, m in r["per_competition_locked"].items():
         lines.append(fmt(comp, m))
     lines.append(f"Chosen on exact-score log loss. LOCKED exact-score log loss: this model {r['score_loss']['chosen']:.4f}, "

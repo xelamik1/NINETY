@@ -60,6 +60,13 @@ class SoccerTrainerTest(unittest.TestCase):
                 g["raw"] = {"regulation_score": [g["home_score"], g["away_score"]]}
         self.assertEqual(st.train(flipped, grid=SMALL)["params"], report["params"])
 
+    def test_lineup_mode_reports_against_the_same_settings_without_xi(self):
+        games = matches()
+        grid = [SoccerParams(lineup_weight=w) for w in st.LINEUP_WEIGHTS]
+        report = st.train(games, grid=grid, lineups={})                    # no XI known: the term can't matter
+        self.assertEqual(report["vs_same_without_lineups"]["mean_difference"], 0.0)
+        self.assertIsNone(st.train(games, grid=SMALL)["vs_same_without_lineups"])
+
     def test_no_update_freezes_ratings(self):
         games = matches()[:50]
         frozen = replay(games, no_update=frozenset(g["game_id"] for g in games))
