@@ -26,6 +26,7 @@ GRID = {"lr": (0.03, 0.04, 0.05), "home_edge": (0.2, 0.25, 0.3), "carry_over": (
         "goal_size": (0.0, 6.0, 12.0, 25.0)}                                                     # C8c
 EPS = 1e-12
 LINEUP_WEIGHTS = (0.0, 0.25, 0.5)        # C16: searched around the champion's settings (train --kind soccer --lineups)
+LINEUP_HOME_EDGES = (0.2, 0.25)          # champions differ here (6 leagues 0.2, UEL/UECL 0.25)
 
 
 def finished(observations):
@@ -238,7 +239,8 @@ def run_training(store, run, lineups=False):
         teams = {t for g in games if g["league_id"] in SCORED for t in (g["home_id"], g["away_id"])}
         shares, _ = soccer_lineup.history_shares(games, soccer_lineup.team_logs(store, teams))
         run.count("xi_shares", sum(len(v) for v in shares.values()))
-        report = train(games, grid=[replace(champion, lineup_weight=w) for w in LINEUP_WEIGHTS], lineups=shares)
+        grid = [replace(champion, lineup_weight=w, home_edge=h) for w in LINEUP_WEIGHTS for h in LINEUP_HOME_EDGES]
+        report = train(games, grid=grid, lineups=shares)
     else:
         report = train(games)
     params = SoccerParams(**report["params"])
