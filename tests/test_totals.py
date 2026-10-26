@@ -79,6 +79,19 @@ class ReplayTest(unittest.TestCase):
         random.Random(2).shuffle(shuffled)
         self.assertEqual(totals.replay(shuffled, boxes), full)
 
+    def test_early_boost_moves_strength_not_scoring_level(self):
+        # C18: a faster early-season strength update changes margins, never the game totals
+        games = synthetic_games()[:200]
+        boxes = boxes_for(games)
+        plain = totals.replay(games, boxes)
+        boosted = totals.replay(games, boxes, TotalsParams(early_boost=1.0, early_games=20))
+        for p, q in zip(plain, boosted):
+            self.assertAlmostEqual(p["exp_total"], q["exp_total"], places=9)
+        self.assertTrue(any(abs(p["exp_margin"] - q["exp_margin"]) > 1e-6 for p, q in zip(plain, boosted)))
+        self.assertEqual(totals.replay(games, boxes, TotalsParams(early_boost=0.0)), plain)
+        self.assertNotIn("early_boost", TotalsParams().as_dict())       # pre-C18 version ids unchanged
+        self.assertNotEqual(TotalsParams(early_boost=1.0).version_id(), TotalsParams().version_id())
+
     def test_high_scoring_team_rises(self):
         games = synthetic_games()[:60]
         for g in games:
