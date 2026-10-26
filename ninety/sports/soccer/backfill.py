@@ -13,11 +13,12 @@ from ..nba.backfill import Budget, load_progress, progress_path, save_progress
 from . import slate
 
 # competition -> season label -> a date inside that season (to read its calendar)
-SEASONS = {comp: {"2024-25": "2025-01-15", "2025-26": "2026-01-15"}
+# 2026-27: live collection only began 2026-10-18, so August to mid-October came from this backfill
+SEASONS = {comp: {"2024-25": "2025-01-15", "2025-26": "2026-01-15", "2026-27": "2026-10-01"}
            for comp in ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "UCL", "UEL", "UECL")}
 SEASONS["MLS"] = {"2025": "2025-06-01", "2026": "2026-06-01"}
 for _comp in ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL"):
-    SEASONS[_comp] = {"2024-25": "2025-01-15", "2025-26": "2026-01-15"}
+    SEASONS[_comp] = {"2024-25": "2025-01-15", "2025-26": "2026-01-15", "2026-27": "2026-10-01"}
 SEASONS["ELITESERIEN"] = {"2025": "2025-06-15", "2026": "2026-06-15"}
 VOID = {"postponed", "cancelled"}
 STUCK = {"delayed", "unknown"}       # e.g. an abandoned match ESPN never finalises
@@ -62,15 +63,15 @@ def run_season(store, run, competition, season, root="runtime", max_requests=300
             return summary(progress, budget)
         progress["calendar"] = calendar_days(response["body"])
         save_progress(path, progress)
+    today = (now or datetime.now(timezone.utc)).date()
     for day in progress["calendar"]:
-        if day in progress["done"]:
-            continue
+        if day in progress["done"] or date.fromisoformat(day) >= today:
+            continue                           # a season in progress: today and later can't be final yet
         if budget.left < DAY_RESERVE:
             break
         outcome = {}
         games = slate.pull(store, run, competition, day, fetch=budget, now=now, standings=False, outcome=outcome)
         finished = all(g["status"] == "final" or g["status"] in VOID for g in games)
-        today = (now or datetime.now(timezone.utc)).date()
         stuck = [g for g in games if g["status"] in STUCK]
         old_day = (today - date.fromisoformat(day)).days > STUCK_AFTER_DAYS
         if outcome.get("scoreboard_ok") and (finished or (old_day and all(

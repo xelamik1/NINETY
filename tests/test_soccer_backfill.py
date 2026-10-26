@@ -29,7 +29,7 @@ class RunSeasonTest(unittest.TestCase):
     def tearDown(self):
         self.store.close()
 
-    def run_backfill(self, days, max_requests=100):
+    def run_backfill(self, days, max_requests=100, now=None):
         """days: {date: 'final' | 'scheduled' | 'empty' | 'fail'}"""
         calls = []
 
@@ -47,13 +47,22 @@ class RunSeasonTest(unittest.TestCase):
         with mock.patch.object(backfill.slate, "pull", fake_pull):
             with RunLog(self.store, "backfill", {}) as run:
                 result = backfill.run_season(self.store, run, "EPL", "2024-25", root=self.root,
-                                             max_requests=max_requests, delay=0, fetch=fetch, sleep=lambda s: None)
+                                             max_requests=max_requests, delay=0, fetch=fetch, sleep=lambda s: None,
+                                             now=now)
         self.run_errors = run.errors
         return run, result, calls
 
     def progress(self):
         path = backfill.progress_path(self.root, "local", "x").with_name("EPL-2024-25.json")
         return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_season_in_progress_skips_today_and_later(self):
+        from datetime import datetime, timezone
+        _, result, calls = self.run_backfill({}, now=datetime(2024, 8, 17, 12, tzinfo=timezone.utc))
+        self.assertEqual([c for c in calls if c.startswith("scoreboard")], ["scoreboard 2024-08-16"])
+        self.assertEqual(result["days_done"], 1)
+        self.assertFalse(result["complete"])
+        self.assertIn("2026-27", backfill.SEASONS["EPL"])
 
     def test_complete_and_resume(self):
         _, result, _ = self.run_backfill({}, max_requests=3)              # calendar + 2 days... reserve 2 stops early

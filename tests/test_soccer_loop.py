@@ -148,3 +148,65 @@ class LeagueStrengthTest(unittest.TestCase):
         rows = replay(dom + nor + [cup])
         cup_row = next(r for r in rows if r["game_id"] == cup["game_id"])
         self.assertGreater(cup_row["home_exp"], cup_row["away_exp"])                 # EPL side favoured despite Viking's wins
+
+
+class LineupLoopTest(unittest.TestCase):
+    """C16: a version with lineup_weight reads the published XI; no XI = no adjustment, said so."""
+    def setUp(self):
+        from ninety.models.soccer import SoccerParams
+        self.store = LocalStore()
+        self.store.upsert("teams", clubs.store_rows())
+        self.history = season()
+        self.store.insert("games", self.history)
+        last = max(datetime.fromisoformat(g["scheduled_at"]) for g in self.history)
+        self.tip = last + timedelta(days=3)
+        self.game = match(999, STRONG, WEAK, None, None, (self.tip - T0).days, status="scheduled")
+        self.game["observed_at"] = (self.tip - timedelta(days=1)).isoformat()
+        self.store.insert("games", self.game)
+        self.cutoff = self.tip - timedelta(hours=2)
+        params = SoccerParams(lineup_weight=0.5)
+        self.store.insert("model_versions", {"version_id": params.version_id(), "league_id": "EPL", "kind": "soccer_poisson",
+                                             "params": params.as_dict(), "status": "champion"})
+        squad = [f"espn:soc:player:{i}" for i in range(1, 17)]
+        self.squad = squad
+        self.store.upsert("players", [{"player_id": p, "league_id": "EPL", "name": p, "position": None,
+                                       "provider_ids": {}, "last_team_id": STRONG, "last_seen_at": None} for p in squad])
+        logs = []
+        for g in self.history:
+            if STRONG in (g["home_id"], g["away_id"]):
+                for i, p in enumerate(squad):
+                    logs.append({"id": f"l:{g['game_id']}:{i}", "game_id": g["game_id"], "player_id": p, "team_id": STRONG,
+                                 "starter": i < 11, "did_not_play": i >= 11, "minutes_seconds": 5400 if i < 11 else None,
+                                 "minutes_precision": "derived_from_events", "stats": {}, "source": "t",
+                                 "observed_at": g["observed_at"]})
+        for i in range(0, len(logs), 400):
+            self.store.insert("player_game_logs", logs[i:i + 400])
+
+    def tearDown(self):
+        self.store.close()
+
+    def forecast(self, now):
+        with RunLog(self.store, "run-slate", {}) as run:
+            rows, _ = forecast_soccer.forecast_games(self.store, run, [dict(self.game)], now)
+        return {r["selection"]: r for r in rows if r["market_type"] == "1x2"}
+
+    def publish(self, starters, at):
+        self.store.insert("availability", [{"id": f"a{at}{p}", "league_id": "EPL", "game_id": self.game["game_id"],
+                                            "player_id": p, "team_id": STRONG, "status": "starting", "detail": "starting XI",
+                                            "source": "t", "source_published_at": None, "raw": {}, "observed_at": at}
+                                           for p in starters])
+
+    def test_xi_read_before_cutoff_only(self):
+        self.assertTrue(forecast_soccer.uses_lineups(self.store, "EPL"))
+        before = self.forecast(self.cutoff)
+        self.assertEqual(before[STRONG]["inputs"]["xi_share"], {STRONG: None, WEAK: None})
+        self.assertTrue(any("starting XI not published" in m for m in before[STRONG]["missing"]))
+        self.assertFalse(any(m.startswith("lineups and injuries") for m in before[STRONG]["missing"]))
+        rotated = self.squad[5:16]                                      # 5 regulars rested
+        self.publish(rotated, (self.cutoff + timedelta(minutes=30)).isoformat())
+        again = self.forecast(self.cutoff)                              # XI published AFTER this cutoff: unseen
+        self.assertEqual(again[STRONG]["inputs"]["xi_share"][STRONG], None)
+        later = self.forecast(self.cutoff + timedelta(minutes=45))
+        self.assertLess(later[STRONG]["inputs"]["xi_share"][STRONG], 1.0)
+        self.assertLess(later[STRONG]["probability"], before[STRONG]["probability"])
+        self.assertNotEqual(later[STRONG]["forecast_id"], before[STRONG]["forecast_id"])   # new inputs, new frozen row

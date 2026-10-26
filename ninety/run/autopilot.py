@@ -120,6 +120,14 @@ def default_actions(settings):
         market_gate = gate.compute(store, now=now)
         gate.write(gate.path_for(settings), market_gate)
         run.note(gate.describe(market_gate))
+        from ..features import soccer_lineup             # C16: past XI shares for soccer forecast replays
+        from ..features.soccer import all_observations
+        from ..models.soccer_trainer import finished
+        games = finished(all_observations(store))
+        clubs = {t for g in games if g["league_id"] in SOCCER for t in (g["home_id"], g["away_id"])}
+        shares, _ = soccer_lineup.history_shares(games, soccer_lineup.team_logs(store, clubs))
+        soccer_lineup.write_history(soccer_lineup.history_path(settings), shares, now)
+        run.count("soccer_xi_history", len(shares))
         report = storage.check(store, now=now)          # storage watch (C11), once a day
         if report["warn"]:
             run.note(storage.describe(report).replace("\n", " "))
@@ -143,7 +151,14 @@ def default_actions(settings):
 
     def soccer_lineups(store, run, day, now):
         from ..sports.soccer import lineups as soccer_lineups_mod
-        soccer_lineups_mod.poll(store, run, todays_soccer(store, day), now=now)
+        todays = todays_soccer(store, day)
+        report = soccer_lineups_mod.poll(store, run, todays, now=now)
+        # C16: once an XI is out, re-forecast with it - only for versions that read XIs; unchanged inputs
+        # store nothing, so re-checking every poll is safe
+        confirmed = {gid for gid, status in (report or {}).items() if "confirmed" in status.values()}
+        due = [g for g in todays if g["game_id"] in confirmed and forecast_soccer.uses_lineups(store, g["league_id"])]
+        if due:
+            forecast_soccer.forecast_games(store, run, due, now, settings=settings)
 
     return {"nba_window": nba_window, "soccer_window": soccer_window, "lineup_poll": lineup_poll,
             "reforecast": reforecast, "settle": settle_day, "catchup": catchup, "todays_games": todays_games,
