@@ -33,6 +33,13 @@ class GateTest(unittest.TestCase):
         self.assertFalse(m["NBA:moneyline"]["behind"])
         self.assertEqual(gate.behind_set(result), {("SOCCER", "1x2"), ("SOCCER", "spread")})   # spread follows 1X2
 
+    def test_props_markets_follow_the_props_verdict(self):
+        result = self.compute({"NBA": {"props": items(35, 2.5, 2.4)}})
+        behind = gate.behind_set(result)
+        self.assertIn(("NBA", "player_points"), behind)
+        self.assertIn(("NBA", "player_pra"), behind)
+        self.assertNotIn(("NBA", "moneyline"), behind)
+
     def test_games_without_market_price_are_ignored(self):
         result = self.compute({"EPL": {"match_result": items(40, 1.2, None)}})
         self.assertNotIn("SOCCER:1x2", result["markets"])

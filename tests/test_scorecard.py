@@ -55,6 +55,44 @@ class ScorecardTest(unittest.TestCase):
         self.assertIn("one forecast per game", text)
 
 
+class PropsScorecardTest(ScorecardTest):
+    """C17: props graded vs the stored closing main line; DNP skipped; one game = one item."""
+    def test_props_one_item_per_game(self):
+        late = (TIP - timedelta(minutes=20)).isoformat()
+        self.store.upsert("players", [{"player_id": f"espn:nba:player:{i}", "league_id": "NBA", "name": f"P{i}"} for i in (1, 2)])
+        self.store.insert("model_versions", {"version_id": "props-x", "league_id": "NBA", "kind": "props_baseline",
+                                             "params": {}, "status": "champion"})
+        def prop(fid, player, made):
+            probs = [0.0] * 40
+            probs[20], probs[30] = 0.5, 0.5                      # P(pts > 24.5) = 0.5
+            return {"forecast_id": fid, "run_id": "r", "game_id": self.game["game_id"], "league_id": "NBA",
+                    "horizon": "pregame_t15", "market_type": "player_points", "selection": "over", "player_id": player,
+                    "line": 24.5, "probability": 0.5, "push_probability": 0.0,
+                    "distribution": {"start": 0, "probs": probs}, "model_version": "props-x",
+                    "inputs": {"role": "published"}, "inputs_hash": fid, "missing": [], "decision": "research",
+                    "pass_reasons": [], "cutoff_at": made, "made_at": made, "scheduled_at": TIP.isoformat()}
+        self.store.insert("forecasts", [prop("pp1", "espn:nba:player:1", late), prop("pp2", "espn:nba:player:2", late)])
+        def close(pid, player, bid, ask):
+            return {"id": pid, "venue": "kalshi", "instrument": pid, "league_id": "NBA", "game_id": self.game["game_id"],
+                    "match_status": "matched", "market_type": "player_points", "selection": "over", "player_id": player,
+                    "line": 24.5, "yes_bid": bid, "yes_ask": ask, "no_bid": None, "no_ask": None,
+                    "observed_at": (TIP - timedelta(minutes=10)).isoformat()}
+        self.store.insert("price_snapshots", [close("c1", "espn:nba:player:1", 0.59, 0.61),
+                                              close("c2", "espn:nba:player:2", 0.39, 0.41)])
+        def log(i, player, pts, dnp=False):
+            return {"id": f"l{i}", "game_id": self.game["game_id"], "player_id": player, "team_id": "nba:team:LAL",
+                    "starter": True, "did_not_play": dnp, "minutes_seconds": None if dnp else 2000,
+                    "minutes_precision": "seconds", "stats": {"pts": pts}, "source": "t",
+                    "observed_at": (TIP + timedelta(hours=3)).isoformat()}
+        self.store.insert("player_game_logs", [log(1, "espn:nba:player:1", 30), log(2, "espn:nba:player:2", None, dnp=True)])
+        report = scorecard.scorecard(self.store, "NBA", days=7, now=TIP + timedelta(days=1))
+        props_ = report["props"]
+        self.assertEqual(props_["n"], 1)                                       # one game, not one per prop
+        self.assertAlmostEqual(props_["model_log_loss"], -math.log(0.5), places=4)
+        self.assertAlmostEqual(props_["vs_market"]["market"], -math.log(0.60), places=4)   # DNP player skipped
+        self.assertEqual(sum(c["n"] for c in props_["calibration"]), 1)
+
+
 class SoccerMarketsTest(unittest.TestCase):
     def test_total_main_line_and_btts(self):
         from unittest import mock

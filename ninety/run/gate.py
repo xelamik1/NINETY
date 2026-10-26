@@ -22,13 +22,15 @@ MAX_AGE = timedelta(days=3)
 SOCCER = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL")
 WINDOWS = {"NBA": 30, "SOCCER": 60}
 # scorecard market -> forecast market_type it judges
-MARKET_TYPES = {"NBA": {"moneyline": "moneyline", "total": "total"},
+MARKET_TYPES = {"NBA": {"moneyline": "moneyline", "total": "total", "props": "props"},
                 "SOCCER": {"match_result": "1x2", "total": "total", "btts": "btts"}}
 
 
 # markets with no scorecard of their own follow the market that judges the same ingredient
 # (a spread is a bet on who is stronger, like the result; a team total is a share of the game total)
-FOLLOWS = {"SOCCER": {"spread": "1x2"}, "NBA": {"spread": "moneyline", "team_total": "total"}}
+FOLLOWS = {"SOCCER": {"spread": "1x2"}, "NBA": {"spread": "moneyline", "team_total": "total",
+                                                 "player_points": "props", "player_rebounds": "props",
+                                                 "player_assists": "props", "player_threes": "props", "player_pra": "props"}}
 
 
 def sport_of(league_id):
