@@ -30,6 +30,7 @@ LINEUP_FROM = timedelta(minutes=90)
 REFORECAST = (("t60", timedelta(minutes=75)), ("t15", timedelta(minutes=20)))
 PROJECT_INSIDE = timedelta(minutes=15)
 SETTLE_AFTER, CATCHUP_AFTER = 6, 7
+PROPS_CLOSE_FROM = timedelta(minutes=20)       # C17: after the T-20 re-forecast (confirmed starters)
 SOCCER_LINEUP_FROM = timedelta(minutes=75)    # = sports/soccer/lineups.LINEUP_FROM
 LOCK_STALE = timedelta(minutes=30)
 SOCCER = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL")
@@ -160,7 +161,18 @@ def default_actions(settings):
         if due:
             forecast_soccer.forecast_games(store, run, due, now, settings=settings)
 
+    def props_close(store, run, day, now):
+        from ..sports.nba import kalshi_props
+        from ..store.cache import cached_rows
+        latest = {}
+        for g in cached_rows(store, "games", {"league_id": "NBA"}):
+            latest[g["game_id"]] = g
+        due = [g for g in latest.values() if g["status"] == "scheduled"
+               and _instant(g["scheduled_at"]) - PROPS_CLOSE_FROM <= now < _instant(g["scheduled_at"])]
+        kalshi_props.store_closing(store, run, day, due, now=now)
+
     return {"nba_window": nba_window, "soccer_window": soccer_window, "lineup_poll": lineup_poll,
+            "props_close": props_close,
             "reforecast": reforecast, "settle": settle_day, "catchup": catchup, "todays_games": todays_games,
             "soccer_lineups": soccer_lineups}
 
@@ -186,6 +198,8 @@ def plan(now, games, done):
             continue
         if tip - LINEUP_FROM <= now < tip:
             due.append(("lineup_poll", None, {"game_id": g["game_id"]}))
+        if tip - PROPS_CLOSE_FROM <= now < tip:
+            due.append(("props_close", None, {}))
         for label, before in REFORECAST:
             key = f"{g['game_id']}:{label}"
             if tip - before <= now < tip and key not in done:
@@ -234,7 +248,7 @@ def tick(store, run, settings, now=None, root="runtime", actions=None, dry_run=F
         due = plan(now, games, state["done"])
         polled = set()
         for job, key, extra in due:
-            if job in ("lineup_poll", "soccer_lineups"):
+            if job in ("lineup_poll", "soccer_lineups", "props_close"):
                 if job in polled:
                     continue                           # one poll covers every game of the day
                 polled.add(job)

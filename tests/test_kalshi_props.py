@@ -65,3 +65,22 @@ class KalshiPropsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClosingRowsTest(unittest.TestCase):
+    """C17: one stored main line per player x stat (mid nearest 50%), only from a real two-sided book."""
+    def test_main_line_only(self):
+        from datetime import datetime, timezone
+        from ninety.sports.nba import kalshi_props
+        def q(line, bid, ask, player="espn:nba:player:1", market="player_points", ticker=None):
+            return {"game_id": "g1", "market_type": market, "player_id": player, "line": line, "venue": "kalshi",
+                    "instrument": ticker or f"T-{market}-{player}-{line}", "yes_bid": bid, "yes_ask": ask,
+                    "no_bid": None if ask is None else round(1 - ask, 4), "no_ask": None if bid is None else round(1 - bid, 4)}
+        quotes = [q(19.5, 0.70, 0.72), q(24.5, 0.47, 0.50), q(29.5, 0.20, 0.23),
+                  q(4.5, 0.45, 0.70, market="player_rebounds"),                 # spread too wide: never a closing price
+                  q(5.5, None, 0.40, market="player_assists")]                 # one-sided: skipped
+        rows = kalshi_props.closing_rows(quotes, datetime(2026, 10, 26, 23, 0, tzinfo=timezone.utc))
+        self.assertEqual([(r["market_type"], r["line"]) for r in rows], [("player_points", 24.5)])
+        self.assertEqual(rows[0]["selection"], "over")
+        self.assertEqual(rows[0]["player_id"], "espn:nba:player:1")
+        self.assertTrue(rows[0]["id"].startswith("price:"))
