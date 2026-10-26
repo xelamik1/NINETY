@@ -1,7 +1,9 @@
-"""Kalshi NBA player-prop prices, read live for value-view (roadmap P1.7c). Never stored.
+"""Kalshi NBA player-prop prices, read live for value-view (roadmap P1.7c).
 
 Kalshi lists ~5,500 prop markets on a full night (5 stats x ~25 players x several lines). Storing every
-snapshot would cost ~6 MB a day on the free plan, so props are priced on demand instead.
+snapshot would cost ~6 MB a day on the free plan, so props are priced on demand instead. The one
+exception (C17): just before tip-off the autopilot stores each player x stat's MAIN line (YES mid
+nearest 50%) once, so the scorecard can judge the props model against the closing market (~1 MB/day).
 
     KXNBAPTS-26OCT21SACLAC-SACPACHIUWA9-15   "Precious Achiuwa: 15+ points"   YES = 15 or more (floor_strike 14.5)
 
@@ -9,6 +11,9 @@ The player comes from the title's name, matched ONLY against the team's current 
 last seen on that team): exactly one match, or the market is skipped. The team comes from the ticker
 suffix and must be one of the two teams in the event.
 """
+from datetime import datetime, timezone
+import hashlib
+import json
 import re
 from ...providers import fetch_json
 from .injury_report import _norm
@@ -88,3 +93,41 @@ def prob_over(forecast, line):
     over = sum(p for i, p in enumerate(probs) if start + i > line)
     total = sum(probs) or 1.0
     return over / total
+
+
+MAX_CLOSE_GAP = 0.10        # a main line only counts with a real two-sided book
+
+
+def closing_rows(quotes, now):
+    """Live quotes -> price_snapshots rows: per (game, prop market, player) the line whose YES mid is nearest 50%."""
+    best = {}
+    for q in quotes:
+        if q["yes_bid"] is None or q["yes_ask"] is None or q["yes_ask"] - q["yes_bid"] > MAX_CLOSE_GAP:
+            continue
+        key = (q["game_id"], q["market_type"], q["player_id"])
+        mid = (q["yes_bid"] + q["yes_ask"]) / 2
+        if key not in best or (abs(mid - 0.5), q["line"]) < (abs(best[key][0] - 0.5), best[key][1]["line"]):
+            best[key] = (mid, q)
+    observed_at = now.isoformat()
+    rows = []
+    for _, q in sorted(best.values(), key=lambda mq: mq[1]["instrument"]):
+        content = {"venue": "kalshi", "instrument": q["instrument"], "league_id": "NBA", "game_id": q["game_id"],
+                   "match_status": "matched", "market_type": q["market_type"], "selection": "over",
+                   "player_id": q["player_id"], "line": q["line"], "yes_bid": q["yes_bid"], "yes_ask": q["yes_ask"],
+                   "no_bid": q["no_bid"], "no_ask": q["no_ask"], "depth": None, "fees": None,
+                   "rules": {"yes_means": "player count > line", "dnp": "settles to a fair price"},
+                   "source_time": None, "raw": {"role": "props_close"}}
+        digest = hashlib.sha256(json.dumps([content, observed_at], sort_keys=True).encode()).hexdigest()
+        rows.append({"id": f"price:{digest[:32]}", **content, "observed_at": observed_at})
+    return rows
+
+
+def store_closing(store, run, day, games, now=None, fetch=fetch_json):
+    """C17: store the main prop line per player x stat for `games` (those about to tip). Change-only."""
+    from ..prices import store_changed
+    if not games:
+        return []
+    now = now or datetime.now(timezone.utc)
+    stored = store_changed(store, run, closing_rows(quotes(store, run, day, games, fetch=fetch), now))
+    run.count("props_close_rows", len(stored))
+    return stored
