@@ -177,13 +177,10 @@ def _previous_game(store, team_id, before):
 
 def _ruled_out(store, team_id, as_of):
     """Players listed Out/Doubtful in the newest injury snapshot taken before `as_of`."""
-    markers = [m for m in store.select("availability", {"team_id": team_id, "status": "team_snapshot"},
-                                       order_by="observed_at", descending=True, limit=20)
-               if _instant(m["observed_at"]) <= as_of]
-    if not markers:
+    from .availability import snapshot_rows
+    snapshot, _, rows = snapshot_rows(store, team_id, as_of)          # follows C11d "unchanged" markers
+    if snapshot is None:
         return set(), None
-    snapshot = markers[0]["observed_at"]
-    rows = store.select("availability", {"team_id": team_id, "observed_at": snapshot}, limit=200)
     return {r["player_id"] for r in rows if r["status"] in OUT_STATUSES and r["player_id"]}, snapshot
 
 

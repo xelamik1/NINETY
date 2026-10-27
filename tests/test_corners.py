@@ -85,6 +85,10 @@ class CornersPipelineTest(unittest.TestCase):
                         "scheduled_at": kick.isoformat(), "home_id": epl[0], "away_id": epl[1], "status": "scheduled",
                         "source": "test", "raw": {}, "observed_at": (kick - timedelta(days=1)).isoformat()}
             store.insert("games", [upcoming])
+            from ninety.models import plugins
+            default = plugins.resolve(store, "soccer_corners", "EPL")       # C11d: corners rows need an approved model
+            store.insert("model_versions", {"version_id": default["version_id"], "league_id": "EPL", "kind": "soccer_corners",
+                                            "params": {}, "status": "champion"})
             rows = forecast_soccer.forecast_game(store, upcoming, kick - timedelta(hours=5), "run1")
             corners = [r for r in rows if r["market_type"] == "corners_total"]
             self.assertEqual(sorted({r["line"] for r in corners}), [8.5, 9.5, 10.5])

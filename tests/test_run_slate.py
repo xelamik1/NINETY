@@ -55,8 +55,24 @@ class RunSlateTest(unittest.TestCase):
                                            "status": "team_snapshot", "source": "espn_unofficial",
                                            "observed_at": (CUTOFF - timedelta(minutes=30)).isoformat()})
         run, _, _ = self.run_at(CUTOFF)
-        self.assertGreater(run.counts["forecasts_new"], 0)
-        self.assertEqual(len(self.stored()), before + run.counts["forecasts_new"])   # nothing replaced
+        # C11d: an empty injury list changes the inputs but not one number -> not stored again
+        self.assertEqual(run.counts.get("forecasts_new"), 0)
+        self.assertGreater(run.counts["forecasts_repeat_skipped"], 0)
+        self.assertEqual(len(self.stored()), before)                                  # nothing replaced
+
+    def test_confirmed_starters_are_always_stored(self):
+        self.run_at(CUTOFF - timedelta(hours=1))
+        before = len(self.stored())
+        at = (CUTOFF - timedelta(minutes=30)).isoformat()
+        for team in (UPCOMING["home_id"], UPCOMING["away_id"]):
+            ids = [f"espn:nba:player:{team[-3:]}{i}" for i in range(5)]
+            self.store.upsert("players", [{"player_id": p, "league_id": "NBA", "name": p} for p in ids])
+            self.store.insert("availability", [{"id": f"st-{team}-{i}", "league_id": "NBA", "game_id": UPCOMING["game_id"],
+                                                "player_id": ids[i], "team_id": team, "status": "starting",
+                                                "source": "t", "observed_at": at, "detail": f"p{i}"} for i in range(5)])
+        run, _, _ = self.run_at(CUTOFF)
+        self.assertGreater(run.counts["forecasts_new"], 0)                            # settlement's late-info check needs these
+        self.assertEqual(len(self.stored()), before + run.counts["forecasts_new"])
 
     def test_same_inputs_later_horizon_adds_nothing_and_context_stored_once(self):
         run1, rows1, _ = self.run_at(TIP - timedelta(hours=9))

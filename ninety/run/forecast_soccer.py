@@ -49,6 +49,8 @@ def corner_rows(store, game, packet, add):
     if min(known.values()) < MIN_CORNER_MATCHES:
         return None
     chosen = plugins.resolve(store, "soccer_corners", game["league_id"])
+    if chosen["status"] != "champion":
+        return None                  # C11d: no approved corners model (C14: no skill) -> nothing to store
     ensure_registered(store, chosen, game["league_id"])
     dist = chosen["plugin"].predict(packet, chosen["params"], chosen["version_id"])
     rows = store.select("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi", "market_type": "corners_total"},
