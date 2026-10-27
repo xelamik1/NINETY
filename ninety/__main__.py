@@ -629,6 +629,7 @@ def _fmt_metrics(name, m):
                             "help": "soccer: keep the champion's settings, search only the starting-XI weight (C16)"}),
           (("--roles",), {"action": "store_true",
                           "help": "props: keep the champion's settings, search only role-aware minutes (C5c)"}),
+          (("--around",), {"default": None, "help": "soccer --lineups: start from this version instead of the champion"}),
           (("--early",), {"action": "store_true",
                           "help": "totals: keep the champion's settings, search only the early-season boost (C18)"})])
 def train_command(ctx, args):
@@ -636,7 +637,7 @@ def train_command(ctx, args):
     if args.kind == "totals":
         return _train_totals(ctx, early=args.early)
     if args.kind == "soccer":
-        return _train_soccer(ctx, lineups=args.lineups)
+        return _train_soccer(ctx, lineups=args.lineups, around=args.around)
     if args.kind == "props":
         return _train_props(ctx, roles=args.roles)
     if args.kind == "corners":
@@ -770,9 +771,9 @@ def _train_props(ctx, roles=False):
     return "\n".join(lines)
 
 
-def _train_soccer(ctx, lineups=False):
+def _train_soccer(ctx, lineups=False, around=None):
     from .models import soccer_trainer
-    versions, r = soccer_trainer.run_training(ctx.store, ctx.run, lineups=lineups)
+    versions, r = soccer_trainer.run_training(ctx.store, ctx.run, lineups=lineups, around=around)
     b = r["blocks"]
 
     def fmt(label, m):

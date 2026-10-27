@@ -23,7 +23,8 @@ WARMUP_SHARE, LOCKED_SHARE = 0.15, 0.20
 MIN_SCORED = 300
 GRID = {"lr": (0.03, 0.04, 0.05), "home_edge": (0.2, 0.25, 0.3), "carry_over": (0.7, 0.85, 1.0),
         "league_lr": (0.0, 0.01), "base_lr": (0.02, 0.03), "strength_scale": (0.7, 0.8, 0.9),   # C8b
-        "goal_size": (0.0, 6.0, 12.0, 25.0)}                                                     # C8c
+        "goal_size": (0.0, 6.0, 12.0, 25.0),                                                     # C8c
+        "xg_weight": (0.0, 0.5, 0.75)}                                                           # C8d
 EPS = 1e-12
 LINEUP_WEIGHTS = (0.0, 0.25, 0.5)        # C16: searched around the champion's settings (train --kind soccer --lineups)
 LINEUP_HOME_EDGES = (0.2, 0.25)          # champions differ here (6 leagues 0.2, UEL/UECL 0.25)
@@ -157,7 +158,7 @@ def data_hash(games):
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
 
 
-def train(games, grid=None, lineups=None):
+def train(games, grid=None, lineups=None, shots=None):
     """Pure: finished matches (all competitions incl. history-only) -> report dict.
     lineups: {game_id: {team_id: xi_share}} (C16) used by every replay; None = no XI information."""
     labels = split(games)
@@ -170,13 +171,13 @@ def train(games, grid=None, lineups=None):
     locked_ids = frozenset(gid for gid, v in labels.items() if v == "locked")
     scored = []
     for params in grid:
-        predictions = replay(games, params, no_update=locked_ids, lineups=lineups)   # choosing: locked results unseen
+        predictions = replay(games, params, no_update=locked_ids, lineups=lineups, shots=shots)   # choosing: locked unseen
         dev = [score_loss(p, params.goal_size) for p in predictions if p["score"] is not None and dev_keep(labels.get(p["game_id"], ""))]
         scored.append({"params": params, "dev_loss": sum(dev) / len(dev)})
     best = min(scored, key=lambda s: (s["dev_loss"], json.dumps(s["params"].as_dict(), sort_keys=True)))["params"]
 
     # Reporting: normal replay (every result updates, as in real use) for chosen and default settings.
-    chosen_predictions = replay(games, best, lineups=lineups)
+    chosen_predictions = replay(games, best, lineups=lineups, shots=shots)
     chosen_rows = _scored(chosen_predictions, labels, lambda label: True, best.goal_size)
     default_predictions = replay(games, SoccerParams())
     default_rows = _scored(default_predictions, labels, lambda label: True)
@@ -209,7 +210,7 @@ def train(games, grid=None, lineups=None):
                    "vs_base_rates": metrics.paired_difference(_losses(locked_chosen), _losses(baseline_rows))},
         "per_competition_locked": per_competition,
         "vs_same_without_lineups": (metrics.paired_difference(
-            _losses(locked_chosen), _losses(by(_scored(replay(games, replace(best, lineup_weight=0.0)), labels,
+            _losses(locked_chosen), _losses(by(_scored(replay(games, replace(best, lineup_weight=0.0), shots=shots), labels,
                                                        lambda label: True, best.goal_size), locked_keep)))
             if lineups is not None else None),
         "xg_calibration_locked": xg_calibration(chosen_predictions, labels, locked_keep),
@@ -223,26 +224,36 @@ def train(games, grid=None, lineups=None):
     }
 
 
-def run_training(store, run, lineups=False):
+def run_training(store, run, lineups=False, around=None):
     """Train on every stored soccer match; one challenger row per competition (same settings), so each
     competition's champion can be promoted (all at once with `promote --kind soccer`).
     lineups=True (C16): keep the current EPL champion's settings and search only lineup_weight, with
     XI shares from the stored player lines."""
     from ..features.soccer import all_observations
     from .trainer import record_locked_look
+    from ..features.soccer import shots_as_of
     games = finished(all_observations(store))
+    shots = shots_as_of(store)                                      # C8d: every model in the grid may learn from them
     run.count("games", len(games))
+    run.count("team_matches_with_shots", len(shots))
     if lineups:
         from ..features import soccer_lineup
         from . import plugins
-        champion = plugins.resolve(store, "soccer_poisson", "EPL")["params"]
+        if around:                                   # start from a given version (e.g. a newer challenger)
+            row = store.get("model_versions", {"version_id": around})
+            if row is None or row["kind"] != "soccer_poisson":
+                raise ValueError(f"{around} is not a stored soccer version")
+            from .soccer import SoccerPlugin
+            champion = SoccerPlugin.params_from(row)
+        else:
+            champion = plugins.resolve(store, "soccer_poisson", "EPL")["params"]
         teams = {t for g in games if g["league_id"] in SCORED for t in (g["home_id"], g["away_id"])}
         shares, _ = soccer_lineup.history_shares(games, soccer_lineup.team_logs(store, teams))
         run.count("xi_shares", sum(len(v) for v in shares.values()))
         grid = [replace(champion, lineup_weight=w, home_edge=h) for w in LINEUP_WEIGHTS for h in LINEUP_HOME_EDGES]
-        report = train(games, grid=grid, lineups=shares)
+        report = train(games, grid=grid, lineups=shares, shots=shots)
     else:
-        report = train(games)
+        report = train(games, shots=shots)
     params = SoccerParams(**report["params"])
     versions = []
     for comp in SCORED:

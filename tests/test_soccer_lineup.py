@@ -76,3 +76,24 @@ class ModelTermTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShotsTermTest(unittest.TestCase):
+    """C8d: ratings may learn from shots on target as well as goals; off by default; missing shots = goals."""
+    def setUp(self):
+        self.games = [game(i, "A", "B", score=(1, 1)) for i in range(20)] + [game(20, "A", "B")]
+
+    def test_off_by_default_and_ids_unchanged(self):
+        shots = {(g["game_id"], t): 9 for g in self.games for t in ("A", "B")}
+        self.assertEqual(replay(self.games, SoccerParams()), replay(self.games, SoccerParams(), shots=shots))
+        self.assertNotIn("xg_weight", SoccerParams().as_dict())
+        self.assertNotEqual(SoccerParams(xg_weight=0.5).version_id(), SoccerParams().version_id())
+
+    def test_dominant_shooting_raises_the_rating(self):
+        p = SoccerParams(xg_weight=0.75)
+        shots = {(g["game_id"], t): (9 if t == "A" else 1) for g in self.games[:20] for t in ("A", "B")}
+        plain = replay(self.games, p)[-1]
+        with_shots = replay(self.games, p, shots=shots)[-1]
+        self.assertGreater(with_shots["home_exp"] - with_shots["away_exp"], plain["home_exp"] - plain["away_exp"])
+        one_side = {k: v for k, v in shots.items() if k[1] == "A"}          # one side missing -> goals only
+        self.assertEqual(replay(self.games, p, shots=one_side)[-1], plain)

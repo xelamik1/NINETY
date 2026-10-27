@@ -41,6 +41,7 @@ class SoccerParams:
                                    # full gap, so k < 1 pulls extreme forecasts in without slowing the ratings
     goal_size: float = 0.0         # C8c: 0 = Poisson goal counts; > 0 = negative binomial with this size
                                    # (variance = mean + mean^2 / size): more blowouts / goal-fests than Poisson
+    xg_weight: float = 0.0         # C8d: ratings learn from (1 - w) x goals + w x GOALS_PER_SOT x shots on target
     lineup_weight: float = 0.0     # C16: strength shift per unit of regulars missing from the starting XI
                                    # (xi share 1 = usual XI, 0.8 = a fifth of the usual minutes missing)
 
@@ -52,6 +53,8 @@ class SoccerParams:
             del d["goal_size"]            # same for pre-C8c versions
         if not d["lineup_weight"]:
             del d["lineup_weight"]        # same for pre-C16 versions
+        if not d["xg_weight"]:
+            del d["xg_weight"]            # same for pre-C8d versions
         return d
 
     def version_id(self):
@@ -74,11 +77,15 @@ def _instant(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def replay(games, params=SoccerParams(), no_update=frozenset(), lineups=None):
+GOALS_PER_SOT = 0.329        # measured: 13,000+ team-matches, 6 competitions 2024-26
+
+
+def replay(games, params=SoccerParams(), no_update=frozenset(), lineups=None, shots=None):
     """-> per-match expectations (home_exp, away_exp), recorded before each match updates anything.
     no_update: game_ids that are predicted but never learned from (the trainer's locked block).
     lineups: {game_id: {team_id: xi_share}} (C16, features/soccer_lineup.py); missing = no adjustment."""
     lineups = lineups or {}
+    shots = shots or {}           # C8d: {(game_id, team_id): shots on target}; missing = learn from goals only
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
     att, dfn, season_of, base = {}, {}, {}, {}
     league_of, strength = {}, dict(LEAGUE_STRENGTH_PRIOR)
@@ -114,6 +121,11 @@ def replay(games, params=SoccerParams(), no_update=frozenset(), lineups=None):
         if score is None or g.get("status") != "final" or g["game_id"] in no_update:
             continue
         gh, ga = score
+        if params.xg_weight and (g["game_id"], h) in shots and (g["game_id"], a) in shots:
+            # shots on target say more about strength than the few goals a match produces
+            w = params.xg_weight
+            gh = (1 - w) * gh + w * GOALS_PER_SOT * shots[(g["game_id"], h)]
+            ga = (1 - w) * ga + w * GOALS_PER_SOT * shots[(g["game_id"], a)]
         att[h] = att.get(h, 0.0) + params.lr * (gh - lam_h)
         dfn[a] = dfn.get(a, 0.0) - params.lr * (gh - lam_h)
         att[a] = att.get(a, 0.0) + params.lr * (ga - lam_a)
@@ -210,7 +222,7 @@ class SoccerPlugin:
     def predict(packet, params, version_id=""):
         stub = {k: packet[k] for k in ("game_id", "league_id", "season", "scheduled_at", "home_id", "away_id")}
         stub.update({"neutral_site": packet.get("neutral_site"), "status": "scheduled", "raw": {}})
-        rows = replay(packet["history"] + [stub], params, lineups=packet.get("lineups"))
+        rows = replay(packet["history"] + [stub], params, lineups=packet.get("lineups"), shots=packet.get("shots"))
         row = next(r for r in reversed(rows) if r["game_id"] == packet["game_id"])
         total = row["home_exp"] + row["away_exp"]
         return ScoreDistribution(home_mean=row["home_exp"], away_mean=row["away_exp"], total_sd=math.sqrt(total),

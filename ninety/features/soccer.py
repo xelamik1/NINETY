@@ -51,7 +51,27 @@ def game_packet(store, game, cutoff, observations=None):
             "phase": game["phase"], "scheduled_at": game["scheduled_at"], "home_id": game["home_id"],
             "away_id": game["away_id"], "neutral_site": game.get("neutral_site"), "cutoff": cutoff.isoformat(),
             "history": history, "matches_known": played, "missing": missing,
-            "corners": corners_as_of(store, cutoff)}
+            "corners": corners_as_of(store, cutoff), "shots": shots_as_of(store, cutoff)}
+
+
+def shots_from(rows):
+    """team_game_stats rows -> {(game_id, team_id): shots on target}, newest observation per team-match (C8d)."""
+    latest = {}
+    for r in sorted(rows, key=lambda r: r["observed_at"]):
+        v = (r.get("stats") or {}).get("shots_on_target")
+        if v is not None:
+            latest[(r["game_id"], r["team_id"])] = v
+    return latest
+
+
+def shots_as_of(store, cutoff=None):
+    """Shots on target known by the cutoff (None = everything stored, for training)."""
+    from ..sports.soccer.clubs import COMPETITIONS as SCORED
+    rows = []
+    for comp in SCORED:
+        rows += [r for r in cached_rows(store, "team_game_stats", {"league_id": comp})
+                 if cutoff is None or _instant(r["observed_at"]) <= cutoff]
+    return shots_from(rows)
 
 
 def corners_as_of(store, cutoff):
