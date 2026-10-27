@@ -159,7 +159,7 @@ def player_histories(history, by_game, team_id, roster=None):
 def _history_row(game_id, r):
     minutes = None if r["minutes_seconds"] is None else r["minutes_seconds"] / 60
     return {"game_id": game_id, "did_not_play": bool(r["did_not_play"]), "minutes": minutes,
-            "starter": r.get("starter"),
+            "starter": r.get("starter"), "fg3a": (r["stats"] or {}).get("fg3a"),
             "stats": {stat: _stat_value(r["stats"] or {}, stat) for stat in PROP_STATS}}
 
 
@@ -186,6 +186,10 @@ def player_long_rates(history, by_game, player_ids):
                 if v is not None:
                     entry[stat] = entry.get(stat, 0.0) + v
                     entry["_stat_minutes"][stat] = entry["_stat_minutes"].get(stat, 0.0) + minutes
+            st = r["stats"] or {}
+            if st.get("fg3a") is not None and st.get("fg3m") is not None:      # C19b: his own long-run 3P%
+                entry["fg3a_long"] = entry.get("fg3a_long", 0.0) + st["fg3a"]
+                entry["fg3m_long"] = entry.get("fg3m_long", 0.0) + st["fg3m"]
         if wanted and all(count.get(p, 0) >= LONG_GAMES for p in wanted):
             break
     for entry in out.values():                    # per-stat minutes: a stat known in fewer games uses its own

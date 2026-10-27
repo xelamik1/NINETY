@@ -22,6 +22,7 @@ GRID = {"prior_minutes": (50.0, 150.0, 400.0), "min_minutes_sd": (3.0, 5.0),
         "long_minutes_weight": (0.0, 0.3, 0.6)}                           # C5b2
 EPS = 1e-9
 ROLE_GRID = ((False, 0.0), (True, 6.0), (True, 8.0), (True, 10.0), (True, 12.0))   # C5c: (role_minutes, new_starter_bump)
+LUCK_GRID = (0.0, 0.5, 0.75, 1.0)                                                   # C19b: luck_weight
 
 
 def candidates():
@@ -102,7 +103,7 @@ def train(games, by_game, grid=None, compare=None):
             "trained_through": max(g["scheduled_at"] for g in games if labels[g["game_id"]].startswith("dev:"))}
 
 
-def run_training(store, run, league_id="NBA", roles=False):
+def run_training(store, run, league_id="NBA", roles=False, luck=False):
     """roles=True (C5c): keep the champion's settings, search only the role-aware minutes settings."""
     from ..features.nba import _logs_by_game
     from .boxsums import league_log_rows
@@ -113,10 +114,11 @@ def run_training(store, run, league_id="NBA", roles=False):
     run.count("games", len(games))
     current = store.select("model_versions", {"league_id": league_id, "kind": "props_baseline", "status": "champion"}, limit=1)
     compare = PropsParams(**{k: v for k, v in current[0]["params"].items() if k in PropsParams.__dataclass_fields__}) if current else None
-    if roles:
+    if roles or luck:
         from dataclasses import replace
         base = compare or PropsParams()
-        grid = [replace(base, role_minutes=r, new_starter_bump=b) for r, b in ROLE_GRID]
+        grid = ([replace(base, role_minutes=r, new_starter_bump=b) for r, b in ROLE_GRID] if roles
+                else [replace(base, luck_weight=w) for w in LUCK_GRID])
         report = train(games, by_game, grid=grid, compare=compare)
     else:
         report = train(games, by_game, compare=compare)
