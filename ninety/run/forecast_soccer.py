@@ -86,6 +86,8 @@ def forecast_game(store, game, now, run_id, observations=None, context=None, xi_
               "matches_known": packet["matches_known"]}
     if xi_detail is not None:
         inputs["xi_share"] = xi_detail                       # a new XI = new inputs = a new frozen forecast
+    if getattr(chosen["params"], "xg_weight", 0.0):         # C8d: late-arriving match stats change the numbers
+        inputs["shots_matches"] = len(packet.get("shots") or {})
     inputs_hash = _hash({k: v for k, v in inputs.items() if k != "cutoff"})
     distribution = {"home_mean": round(dist.home_mean, 4), "away_mean": round(dist.away_mean, 4),
                     "total_sd": round(dist.total_sd, 4), "margin_sd": round(dist.margin_sd, 4), "family": "poisson",
