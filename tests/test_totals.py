@@ -92,6 +92,23 @@ class ReplayTest(unittest.TestCase):
         self.assertNotIn("early_boost", TotalsParams().as_dict())       # pre-C18 version ids unchanged
         self.assertNotEqual(TotalsParams(early_boost=1.0).version_id(), TotalsParams().version_id())
 
+    def test_luck_adjustment_moves_scoring_level_not_strength(self):
+        # C19: three-point luck changes what totals learn, never the margins
+        games = synthetic_games()[:200]
+        boxes = boxes_for(games)
+        for key, box in boxes.items():
+            if box is not None:
+                box["fg3a"], box["fg3m"] = 35, 17 if key[1] == "nba:team:ATL" else 12     # ATL shoots hot
+        plain = totals.replay(games, boxes)
+        luck = totals.replay(games, boxes, TotalsParams(luck_weight=0.75))
+        for p, q in zip(plain, luck):
+            self.assertAlmostEqual(p["exp_margin"], q["exp_margin"], places=9)
+        self.assertTrue(any(abs(p["exp_total"] - q["exp_total"]) > 1e-6 for p, q in zip(plain, luck)))
+        no_threes = {k: (None if v is None else {x: y for x, y in v.items() if x not in ("fg3a", "fg3m")})
+                     for k, v in boxes.items()}
+        self.assertEqual(totals.replay(games, no_threes, TotalsParams(luck_weight=0.75)), totals.replay(games, no_threes))
+        self.assertNotIn("luck_weight", TotalsParams().as_dict())
+
     def test_high_scoring_team_rises(self):
         games = synthetic_games()[:60]
         for g in games:

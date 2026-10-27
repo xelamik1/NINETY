@@ -630,12 +630,14 @@ def _fmt_metrics(name, m):
           (("--roles",), {"action": "store_true",
                           "help": "props: keep the champion's settings, search only role-aware minutes (C5c)"}),
           (("--around",), {"default": None, "help": "soccer --lineups: start from this version instead of the champion"}),
+          (("--luck",), {"action": "store_true",
+                         "help": "totals: keep the champion's settings, search only the three-point luck weight (C19)"}),
           (("--early",), {"action": "store_true",
                           "help": "totals: keep the champion's settings, search only the early-season boost (C18)"})])
 def train_command(ctx, args):
     from .models import trainer
     if args.kind == "totals":
-        return _train_totals(ctx, early=args.early)
+        return _train_totals(ctx, early=args.early, luck=args.luck)
     if args.kind == "soccer":
         return _train_soccer(ctx, lineups=args.lineups, around=args.around)
     if args.kind == "props":
@@ -677,9 +679,9 @@ def train_command(ctx, args):
     return "\n".join(lines)
 
 
-def _train_totals(ctx, early=False):
+def _train_totals(ctx, early=False, luck=False):
     from .models import trainer
-    version_id, r = trainer.run_totals_training(ctx.store, ctx.run, early=early)
+    version_id, r = trainer.run_totals_training(ctx.store, ctx.run, early=early, luck=luck)
     b = r["blocks"]
 
     def row(name, m):

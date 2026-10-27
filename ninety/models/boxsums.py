@@ -33,7 +33,7 @@ def team_boxes(store, league_id="NBA", rows=None, cutoff=None):
         if cutoff is not None and datetime.fromisoformat(row["observed_at"].replace("Z", "+00:00")) > cutoff:
             continue
         latest[(row["game_id"], row["player_id"])] = row          # newest observation wins
-    boxes, broken = {}, set()
+    boxes, broken, threes, threes_unknown = {}, set(), {}, set()
     for (game_id, _), row in latest.items():
         key = (game_id, row["team_id"])
         if row["did_not_play"]:
@@ -46,12 +46,20 @@ def team_boxes(store, league_id="NBA", rows=None, cutoff=None):
         box = boxes.setdefault(key, {k: 0 for k in NEEDED})
         for k in NEEDED:
             box[k] += stats[k]
+        if stats.get("fg3a") is None or stats.get("fg3m") is None:       # C19: optional, never breaks a box
+            threes_unknown.add(key)
+        else:
+            t = threes.setdefault(key, [0, 0])
+            t[0] += stats["fg3a"]
+            t[1] += stats["fg3m"]
     out = {}
     for key, box in boxes.items():
         if key in broken:
             out[key] = None
         else:
             out[key] = {**box, "possessions": box["fga"] - box["oreb"] + box["tov"] + 0.44 * box["fta"]}
+            if key in threes and key not in threes_unknown:
+                out[key]["fg3a"], out[key]["fg3m"] = threes[key]
     for key in broken - set(out):
         out[key] = None
     return out
