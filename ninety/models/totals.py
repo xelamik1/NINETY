@@ -39,11 +39,15 @@ class TotalsParams:
                                 # (0 = ignore absences, exactly the pre-C4 model)
     roster_weight: float = 0.0  # C4a: at a team's first game of a season, offense moves by weight x the
                                 # summer change in its top-8 player value (0 = the pre-C4a model)
+    luck_weight: float = 0.0    # C19: the scoring level learns from points with w x the three-point luck removed
+                                # (luck = 3 x (threes made - attempts x LEAGUE_3P)); 0 = raw points
     early_boost: float = 0.0    # C18: learn team strength faster while a team's season is young: rate_lr x
     early_games: int = 20       # (1 + boost x (1 - games played this season / early_games)), fading to x1
 
     def as_dict(self):
         d = asdict(self)
+        if not d["luck_weight"]:
+            del d["luck_weight"]                       # keeps pre-C19 version ids unchanged
         if not d["early_boost"]:
             del d["early_boost"], d["early_games"]     # keeps pre-C18 version ids (and frozen forecasts) unchanged
         return d
@@ -55,6 +59,16 @@ class TotalsParams:
 
 def _instant(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+LEAGUE_3P = 0.36                # NBA three-point percentage, 2024-26
+
+
+def _luck(box):
+    """Points from three-point shooting above (+) or below (-) a normal night; None when unknown."""
+    if not box or box.get("fg3a") is None:
+        return None
+    return 3 * (box["fg3m"] - box["fg3a"] * LEAGUE_3P)
 
 
 def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=None, season_changes=None):
@@ -115,6 +129,14 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
         deff[a] = deff.get(a, 0.0) + params.rate_lr * err_h
         off[a] = off.get(a, 0.0) + params.rate_lr * err_a
         deff[h] = deff.get(h, 0.0) + params.rate_lr * err_a
+        if params.luck_weight and _luck(box_h) is not None and _luck(box_a) is not None:
+            # C19: a hot or cold three-point night says little about how high-scoring these teams' games will
+            # be, so the SCORING LEVEL (offense plus defense) learns from luck-adjusted points; team STRENGTH
+            # (offense minus defense) keeps raw points (shooting is partly real skill: adjusting it hurt margins)
+            shift = -params.rate_lr * params.luck_weight * 100 * (_luck(box_h) + _luck(box_a)) / actual_poss / 2
+            for t in (h, a):
+                off[t] += shift
+                deff[t] += shift
         if params.early_boost:
             # C18: extra early-season learning for team STRENGTH (offense minus defense) only; the scoring
             # level (offense plus defense, what totals depend on) keeps its normal speed

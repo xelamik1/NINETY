@@ -292,10 +292,11 @@ def train_totals(games, boxes, grid=None, absences=None, compare=None, season_ch
 
 
 EARLY_BOOSTS = (0.0, 1.0, 2.0, 3.0)        # C18: searched around the champion (train --kind totals --early)
+LUCK_WEIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)  # C19: searched around the champion (train --kind totals --luck)
 
 
-def run_totals_training(store, run, league_id="NBA", early=False):
-    """early=True (C18): keep the champion's settings, search only the early-season strength boost."""
+def run_totals_training(store, run, league_id="NBA", early=False, luck=False):
+    """early=True (C18) / luck=True (C19): keep the champion's settings, search only that setting."""
     from .boxsums import team_boxes
     from .totals import TotalsParams
     from ..features.nba import _logs_by_game
@@ -312,9 +313,10 @@ def run_totals_training(store, run, league_id="NBA", early=False):
     current = champion(store, "totals", league_id)
     compare = _TP(**{k: v for k, v in current["params"].items() if k in _TP.__dataclass_fields__}) if current else None
     run.count("games", len(games))
-    if early:
+    if early or luck:
         from dataclasses import replace
-        grid = [replace(compare or _TP(), early_boost=b, early_games=20) for b in EARLY_BOOSTS]
+        grid = ([replace(compare or _TP(), early_boost=b, early_games=20) for b in EARLY_BOOSTS] if early
+                else [replace(compare or _TP(), luck_weight=w) for w in LUCK_WEIGHTS])
         report = train_totals(games, boxes, grid=grid, absences=absences, compare=compare, season_changes=changes)
     else:
         report = train_totals(games, boxes, absences=absences, compare=compare, season_changes=changes)
