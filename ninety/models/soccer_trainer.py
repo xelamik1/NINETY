@@ -224,7 +224,7 @@ def train(games, grid=None, lineups=None, shots=None):
     }
 
 
-def run_training(store, run, lineups=False):
+def run_training(store, run, lineups=False, around=None):
     """Train on every stored soccer match; one challenger row per competition (same settings), so each
     competition's champion can be promoted (all at once with `promote --kind soccer`).
     lineups=True (C16): keep the current EPL champion's settings and search only lineup_weight, with
@@ -239,7 +239,14 @@ def run_training(store, run, lineups=False):
     if lineups:
         from ..features import soccer_lineup
         from . import plugins
-        champion = plugins.resolve(store, "soccer_poisson", "EPL")["params"]
+        if around:                                   # start from a given version (e.g. a newer challenger)
+            row = store.get("model_versions", {"version_id": around})
+            if row is None or row["kind"] != "soccer_poisson":
+                raise ValueError(f"{around} is not a stored soccer version")
+            from .soccer import SoccerPlugin
+            champion = SoccerPlugin.params_from(row)
+        else:
+            champion = plugins.resolve(store, "soccer_poisson", "EPL")["params"]
         teams = {t for g in games if g["league_id"] in SCORED for t in (g["home_id"], g["away_id"])}
         shares, _ = soccer_lineup.history_shares(games, soccer_lineup.team_logs(store, teams))
         run.count("xi_shares", sum(len(v) for v in shares.values()))
