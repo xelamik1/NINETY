@@ -25,6 +25,8 @@ MAX_COUNT = {"pts": 75, "reb": 35, "ast": 30, "fg3m": 15, "pra": 100}
 OUT_STATUSES = ("out", "doubtful")
 LONG_MIN_MINUTES = 300          # C5b: long-run minutes needed before a player's own rate replaces the league prior
 ROLE_GAMES = 2                  # C5c: recent games in tonight's role needed to use that role's minutes
+LUCK_POINTS = {"pts": 3, "pra": 3, "fg3m": 1}   # C19b: what one three made above expectation adds to the stat
+LEAGUE_3P, THREES_PRIOR = 0.36, 50              # his 3P% = (made + 0.36 x 50) / (attempts + 50)
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class PropsParams:
     long_minutes_weight: float = 0.0  # C5b2: expected minutes = blend of recent and long-run minutes per game
     role_minutes: bool = False      # C5c: with CONFIRMED starters, minutes come from his games in tonight's role
     new_starter_bump: float = 0.0   # C5c: minutes added for a confirmed starter with < ROLE_GAMES recent starts
+    luck_weight: float = 0.0        # C19b: pts / fg3m / pra rates discount w x recent three-point luck vs his own 3P%
 
     def as_dict(self):
         d = asdict(self)
@@ -51,6 +54,8 @@ class PropsParams:
             del d["role_minutes"]         # same for pre-C5c versions
         if not d["new_starter_bump"]:
             del d["new_starter_bump"]
+        if not d["luck_weight"]:
+            del d["luck_weight"]          # same for pre-C19b versions
         return d
 
     def version_id(self, league_id="NBA"):
@@ -117,6 +122,12 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
             mean_min, basis = min(48.0, mean_min + params.new_starter_bump), "new starter"
     sd_min = max(params.min_minutes_sd, (sum((m - mean_min) ** 2 for m in minutes) / max(1, len(minutes) - 1)) ** 0.5)
     total_stat, total_min = sum(r["stats"][stat] for r in played), sum(r["minutes"] for r in played)
+    if params.luck_weight and stat in LUCK_POINTS:
+        # C19b: a hot (or cold) three-point stretch mostly doesn't last; judge it against HIS long-run 3P%
+        pct = (long.get("fg3m_long", 0.0) + LEAGUE_3P * THREES_PRIOR) / (long.get("fg3a_long", 0.0) + THREES_PRIOR)
+        luck = sum(r["stats"].get("fg3m") - r["fg3a"] * pct for r in played
+                   if r.get("fg3a") is not None and r["stats"].get("fg3m") is not None)
+        total_stat = max(0.0, total_stat - params.luck_weight * LUCK_POINTS[stat] * luck)
     rate = (total_stat + prior * params.prior_minutes) / (total_min + params.prior_minutes)
     # minutes bins: normal(mean, sd) cut to [0, 48 + overtime], weights per bin
     bins, weights = [], []

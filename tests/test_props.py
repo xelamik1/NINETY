@@ -216,3 +216,25 @@ class RoleMinutesTest(unittest.TestCase):
         self.assertEqual(self.minutes(self.packet(["swing", "a", "b", "c", "d"]), "swing", off), (27.0, None))   # old inputs unchanged
         self.assertNotIn("role_minutes", off.as_dict())                    # old version ids unchanged
         self.assertNotEqual(on.version_id(), off.version_id())
+
+
+class ThreesLuckTest(unittest.TestCase):
+    """C19b: a hot three-point stretch is discounted against the player's OWN long-run 3P%."""
+    def packet(self, made):
+        rows = [{"game_id": f"g{i}", "did_not_play": False, "minutes": 30.0, "starter": True, "fg3a": 8,
+                 "stats": {"pts": 20 + 3 * (made - 3), "reb": 4, "ast": 3, "fg3m": made, "pra": 27 + 3 * (made - 3)}}
+                for i in range(8)]
+        long = {"minutes": 1200.0, "games": 40, "pts": 800.0, "reb": 160.0, "ast": 120.0, "fg3m": 120.0, "pra": 1080.0,
+                "fg3a_long": 320.0, "fg3m_long": 120.0}                 # a 37.5% shooter long-run
+        return {"availability": {}, "players": {HOME: {"p": rows}}, "team_recent_games": {HOME: [f"g{i}" for i in range(8)]},
+                "prop_priors": {s: 0.5 for s in props.STATS}, "player_long": {"p": long}}
+
+    def rate(self, made, params, stat="pts"):
+        return props.predict_player(self.packet(made), HOME, "p", stat, params)[1]["rate_per_min"]
+
+    def test_hot_streak_discounted_normal_shooting_untouched(self):
+        on = props.PropsParams(luck_weight=0.75)
+        self.assertLess(self.rate(6, on), self.rate(6, props.PropsParams()))         # 6 of 8: far above his 37.5%
+        self.assertAlmostEqual(self.rate(3, on), self.rate(3, props.PropsParams()), places=2)   # 3 of 8 ~ his level
+        self.assertEqual(self.rate(6, on, "reb"), self.rate(6, props.PropsParams(), "reb"))    # rebounds unaffected
+        self.assertNotIn("luck_weight", props.PropsParams().as_dict())
