@@ -72,11 +72,32 @@ class InjuryTest(unittest.TestCase):
         self.assertIsNotNone(dort["source_published_at"])
 
     def test_two_pulls_two_snapshots(self):
+        # C11d: an identical second pull stores only the markers (pointing back), same answer when read
+        from ninety.sports.nba.availability import snapshot_rows
         self.pull(now=T1)
+        first = len(self.store.select("availability", limit=1000))
         self.pull(now=T2)
         rows = self.store.select("availability", limit=1000)
-        self.assertEqual(len(rows), 2 * (9 + 2))
-        self.assertEqual(sorted({r["observed_at"][:16] for r in rows}), ["2026-10-10T14:00", "2026-10-10T17:00"])
+        second = [r for r in rows if r["observed_at"][:16] == "2026-10-10T17:00"]
+        self.assertTrue(all(r["status"] == "team_snapshot" or r["team_id"] is None for r in second))
+        self.assertLess(len(rows), 2 * first)
+        for team in ("nba:team:ATL", "nba:team:LAC"):
+            checked_1, _, rows_1 = snapshot_rows(self.store, team, T1)
+            checked_2, content_2, rows_2 = snapshot_rows(self.store, team, T2)
+            self.assertEqual(checked_2[:16], "2026-10-10T17:00")              # we know we checked again
+            self.assertEqual(content_2, checked_1)                           # ...and nothing had changed
+            self.assertEqual(sorted(r["id"] for r in rows_2), sorted(r["id"] for r in rows_1))
+
+    def test_changed_list_is_stored_in_full(self):
+        from ninety.sports.nba.availability import snapshot_rows
+        self.pull(now=T1)
+        body = json.loads(json.dumps(INJURIES))
+        body["injuries"][0]["injuries"] = body["injuries"][0]["injuries"][:-1]       # one player dropped off
+        self.pull(now=T2, body=body)
+        team = teams.resolve("espn_id", str(body["injuries"][0]["id"]))
+        checked, content, rows = snapshot_rows(self.store, team, T2)
+        self.assertEqual(checked, content)                                   # a real new list
+        self.assertEqual(len(rows), len(body["injuries"][0]["injuries"]))
 
     def test_team_snapshot_marks_checked_teams_only(self):
         self.pull()

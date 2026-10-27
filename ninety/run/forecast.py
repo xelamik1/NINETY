@@ -273,6 +273,35 @@ def prop_rows(store, game, packet, horizon, now, run_id):
     return rows
 
 
+def _same_numbers(rows):
+    return {(r["market_type"], r["selection"], r.get("player_id"), r["line"]): round(r["probability"], 6) for r in rows}
+
+
+def skip_repeats(store, game_id, fresh):
+    """C11d storage: drop a new team-market batch whose numbers AND starters seen equal the newest stored batch of
+    the same model (most re-freezes come from injury-list changes the model ignores). Starter changes are always
+    kept, so settlement's late-info check stays right. Props keep their own per-player rule."""
+    groups = {}
+    for r in fresh:
+        if not r["market_type"].startswith("player_"):
+            groups.setdefault((r["model_version"], (r["inputs"] or {}).get("role")), []).append(r)
+    if not groups:
+        return fresh, 0
+    drop = set()
+    for (version, role), batch in groups.items():
+        stored = store.select("forecasts", {"game_id": game_id, "model_version": version}, order_by="made_at",
+                              descending=True, limit=300)
+        same_model = [r for r in stored if (r["inputs"] or {}).get("role") == role]
+        if not same_model:
+            continue
+        newest = same_model[0]["made_at"]
+        previous = [r for r in same_model if r["made_at"] == newest]
+        seen = lambda rows: (rows[0]["inputs"] or {}).get("starters_seen")
+        if _same_numbers(previous) == _same_numbers(batch) and seen(previous) == seen(batch):
+            drop.update(id(r) for r in batch)
+    return [r for r in fresh if id(r) not in drop], len(drop)
+
+
 def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True, ai_client=None):
     """Forecast every scheduled game on `day`. Returns (stored rows, refused games).
     explain: new main-line rows get a validated AI explanation (or the template) frozen with them."""
@@ -297,6 +326,8 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
         # original row and its original made_at; never rewrite it.
         known = store.get_many("forecasts", [r["forecast_id"] for r in rows])
         fresh = [r for r in rows if r["forecast_id"] not in known]
+        fresh, repeats = skip_repeats(store, game["game_id"], fresh)
+        run.count("forecasts_repeat_skipped", repeats)
         if explain and fresh:
             from . import reason, value
             published = [{"forecast": r} for r in fresh if r["inputs"]["role"] == "published"

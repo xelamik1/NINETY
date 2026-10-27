@@ -4,7 +4,9 @@ Rules kept here:
 - Source is labelled `espn_unofficial`: ESPN's list is news-based, not the official
   NBA injury report (that's P1.5b).
 - Every pull is a new timestamped snapshot. Nothing is overwritten, so later steps
-  can ask "what did we know at the forecast cutoff?".
+  can ask "what did we know at the forecast cutoff?". C11d (storage): when a team's list is
+  identical to its last stored one, only the team_snapshot marker is written, with
+  raw.same_as = the time of the identical list; snapshot_rows() follows it. Same answer, ~80% fewer rows.
 - A player who is NOT listed is unknown, not healthy. We never write "available"
   for unlisted players. Instead each team gets one `team_snapshot` row per pull
   ("we checked this team at time T and N players were listed"), so "checked and
@@ -167,6 +169,56 @@ def parse_lineup(body, game, observed_at):
     return players, rows
 
 
+def _content_key(rows):
+    return sorted((r["player_id"], r["status"], r["detail"], (r.get("raw") or {}).get("espn_status")) for r in rows)
+
+
+def snapshot_rows(store, team_id, cutoff, source=None):
+    """Newest injury snapshot for a team at or before `cutoff` -> (checked_at, content_at, player rows).
+    checked_at = when we last checked; content_at = when that list was stored (earlier if unchanged since)."""
+    where = {"team_id": team_id, "status": "team_snapshot", **({"source": source} if source else {})}
+    markers = [m for m in store.select("availability", where, order_by="observed_at", descending=True, limit=30)
+               if _instant(m["observed_at"]) <= cutoff]
+    if not markers:
+        return None, None, []
+    marker = markers[0]
+    content_at = (marker.get("raw") or {}).get("same_as") or marker["observed_at"]
+    rows = [r for r in store.select("availability", {"team_id": team_id, "observed_at": content_at,
+                                                     **({"source": source} if source else {})}, limit=300)
+            if r["player_id"]]
+    return marker["observed_at"], content_at, rows
+
+
+def _instant(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def unchanged_only(store, rows, observed_at):
+    """C11d: drop each team's player rows when they equal its last stored list; its marker then points back."""
+    out, saved = [], 0
+    markers = [r for r in rows if r["status"] == "team_snapshot" and r["player_id"] is None]
+    by_team = {}
+    for r in rows:
+        if r["player_id"] and r["team_id"]:
+            by_team.setdefault(r["team_id"], []).append(r)
+    same = {}
+    future = datetime.max.replace(tzinfo=timezone.utc)
+    for m in markers:
+        _, content_at, previous = snapshot_rows(store, m["team_id"], future, SOURCE)
+        if content_at is not None and _content_key(previous) == _content_key(by_team.get(m["team_id"], [])):
+            same[m["team_id"]] = content_at
+    for r in rows:
+        if r["player_id"] and r["team_id"] in same:
+            saved += 1
+            continue
+        if r in markers and r["team_id"] in same:
+            content = {k: v for k, v in r.items() if k not in ("id", "observed_at")}
+            content["raw"] = {**(r.get("raw") or {}), "same_as": same[r["team_id"]]}
+            r = _row(content, observed_at)
+        out.append(r)
+    return out, saved
+
+
 def pull_injuries(store, run, fetch=providers.fetch_json, now=None):
     observed_at = (now or datetime.now(timezone.utc)).isoformat()
     response = fetch(INJURIES_URL)
@@ -181,9 +233,11 @@ def pull_injuries(store, run, fetch=providers.fetch_json, now=None):
         run.error(f"injuries rejected: {exc}")
         return []
     _ensure_players(store, players)
-    for i in range(0, len(rows), 400):
-        store.insert("availability", rows[i:i + 400])
     listed = [r for r in rows if r["player_id"]]
+    stored, saved = unchanged_only(store, rows, observed_at)
+    run.count("injury_rows_unchanged_skipped", saved)
+    for i in range(0, len(stored), 400):
+        store.insert("availability", stored[i:i + 400])
     run.count("injury_rows", len(listed))
     run.count("teams_checked", len(rows) - len(listed))
     for problem in problems:

@@ -42,15 +42,9 @@ def history_as_of(store, cutoff, league_id="NBA", observations=None):
 
 
 def _latest_snapshot(store, team_id, cutoff, source):
-    markers = [m for m in store.select("availability", {"team_id": team_id, "status": "team_snapshot", "source": source},
-                                       order_by="observed_at", descending=True, limit=30)
-               if _instant(m["observed_at"]) <= cutoff]
-    if not markers:
-        return None, []
-    at = markers[0]["observed_at"]
-    rows = [r for r in store.select("availability", {"team_id": team_id, "observed_at": at, "source": source}, limit=300)
-            if r["player_id"]]
-    return at, rows
+    from ..sports.nba.availability import snapshot_rows
+    checked_at, _, rows = snapshot_rows(store, team_id, cutoff, source)     # follows C11d "unchanged" markers
+    return checked_at, rows
 
 
 def _team_availability(store, game, team_id, cutoff):
