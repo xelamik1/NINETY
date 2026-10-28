@@ -103,7 +103,7 @@ def backup(store, root=ROOT, now=None):
             for part in entry["parts"][-2:]:            # the overlap can only reach rows in the newest parts
                 seen.update(_key(spec, r) for r in read_rows(root / part["file"]))
             fresh = ([r for r in rows if _key(spec, r) not in seen]
-                     for rows in store.pages(name, order_by="created_at", page=PAGE, newer_than=newer))
+                     for rows in store.pages(name, order_by=spec.primary_key[0], page=PAGE, newer_than=newer))
             file = f"{name}/part-{_stamp(now)}.jsonl.gz"
             count, newest = _write_rows(root / file, fresh)
             if count:

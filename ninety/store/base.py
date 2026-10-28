@@ -231,14 +231,19 @@ class Store:
             if column not in spec.columns:
                 raise StoreError(f"unknown column {column} in {table_name}")
         order = [order_by] + [c for c in spec.primary_key if c != order_by]
-        offset = 0
+        keyset = spec.primary_key == (order_by,)
+        offset, after = 0, None
         while True:
-            batch = self._select(table_name, where or {}, order, False, page, offset, newer_than)
+            # ordered by a one-column primary key: ask for "keys after the last one" (an index lookup);
+            # deep OFFSETs make the database re-read every earlier row and time out on big tables
+            batch = self._select(table_name, where or {}, order, False, page, 0 if keyset else offset, newer_than,
+                                 (order_by, after) if keyset and after is not None else None)
             if batch:
                 yield batch
             if len(batch) < page:
                 return
             offset += len(batch)
+            after = batch[-1][order_by]
 
     def latest(self, table_name, where=None, order_by="observed_at"):
         rows = self.select(table_name, where, order_by=order_by, descending=True, limit=1)
@@ -292,5 +297,5 @@ class Store:
     def _update(self, table_name, key, changes):
         raise NotImplementedError
 
-    def _select(self, table_name, where, order_by, descending, limit, offset=0, newer_than=None):
+    def _select(self, table_name, where, order_by, descending, limit, offset=0, newer_than=None, after=None):
         raise NotImplementedError
