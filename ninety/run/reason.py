@@ -4,17 +4,25 @@ For each NEW main-line forecast (moneyline favourite, main total, main spread) w
 small data packet, assemble the layered prompt, ask the AI for an explanation, and VALIDATE it.
 The explanation is frozen inside the forecast row, so it shows what was said BEFORE the game.
 
+Auditor (R3, P6.4b): a fixed AUDIT_EVERY-th share of the AI explanations (chosen by forecast id, so
+re-runs pick the same ones) get a second AI pass on the SAME packet before freezing. If it reports a
+confirmed contract violation (with an exact quote, checked by code), the template is shown instead.
+The audit is kept in reasoning_json either way; it can never change a number or make a pick eligible.
+
 Whenever the AI can't be used (cap 0 / kill switch / over budget / error) or its output fails
 validation, the deterministic template is stored instead, with the reason. The numbers are
 never affected: they were computed before this step and the AI only sees them.
 """
+import hashlib
 from ..ai import assemble
 from ..ai.client import AIClient, AIError
 from ..ai.validate import band_word, template_reasoning, validate
 from ..sports.nba import teams
 from . import value
 
-MAX_TOKENS = 700
+MAX_TOKENS = 1200               # was 700: long but valid replies were cut off mid-JSON (failed, still billed)
+AUDIT_TOKENS = 900
+AUDIT_EVERY = 4                 # audit 1 in 4 AI explanations (deterministic by forecast id)
 MAX_REST_DAYS = 14
 
 
@@ -96,11 +104,43 @@ def explain(store, run, settings, row, game, dist, win, packet, now, client=None
             source, output = "ai", result.content
     except AIError as exc:
         errors = [str(exc)[:200]]
+    audit = None
+    if source == "ai" and audited(row["forecast_id"]):
+        audit = audit_explanation(store, run, client, row["market_type"], data, output, metrics, names, lessons)
+        violations = [f for f in (audit.get("output") or {}).get("findings", [])
+                      if f["classification"] == "confirmed_contract_violation"]
+        if violations:
+            source, output = "template", None
+            errors = ["auditor: " + f["category"] + ": " + f["description"] for f in violations][:3]
+            run.count("explanations_quarantined", 1)
     if output is None:
         output = template_reasoning(data["forecast"]["selection"], row["probability"], metrics, row["missing"])
         run.count("explanations_template", 1)
     else:
         run.count("explanations_ai", 1)
     return {"reasoning": output["summary"],
-            "reasoning_json": {"source": source, "errors": errors, "output": output, "lessons": [l["lesson_id"] for l in lessons]},
+            "reasoning_json": {"source": source, "errors": errors, "output": output, "lessons": [l["lesson_id"] for l in lessons],
+                               **({"audit": audit} if audit else {})},
             "prompt_hash": assembled["prompt_hash"], "ai_model": model}
+
+
+def audited(forecast_id):
+    return int(hashlib.sha256(forecast_id.encode()).hexdigest()[:8], 16) % AUDIT_EVERY == 0
+
+
+def audit_explanation(store, run, client, market, data, explanation, metrics, names, lessons=()):
+    """R3 on one validated AI explanation. -> {"source": "ai"|"rejected"|"none", ...}; never raises."""
+    packet = {**data, "explanation_to_audit": explanation}
+    assembled = assemble.assemble("auditor", "nba", market, packet, lessons)
+    assemble.register(store, assembled)
+    try:
+        result = client.complete_json(assemble.messages(assembled), role="auditor", max_tokens=AUDIT_TOKENS,
+                                      prompt_hash=assembled["prompt_hash"])
+    except AIError as exc:
+        return {"source": "none", "errors": [str(exc)[:200]], "prompt_hash": assembled["prompt_hash"]}
+    errors = validate("auditor", result.content, metrics, names, audited=explanation)
+    if errors:
+        run.count("audits_rejected", 1)
+        return {"source": "rejected", "errors": errors[:5], "prompt_hash": assembled["prompt_hash"]}
+    run.count("audits", 1)
+    return {"source": "ai", "model": result.model, "output": result.content, "prompt_hash": assembled["prompt_hash"]}

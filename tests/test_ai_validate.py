@@ -23,6 +23,35 @@ def check(output, probability=0.536):
     return validate("reasoner", output, METRICS, NAMES, probability)
 
 
+class AuditorValidateTest(unittest.TestCase):
+    FINDING = {"category": "missingness", "classification": "confirmed_contract_violation",
+               "quote": "Starters not   confirmed yet.", "metric_ids": ["p_home_win"],
+               "description": "Fine wording; used only to test the checks."}
+
+    def audit(self, **changes):
+        out = {"status": "review_required", "findings": [dict(self.FINDING)], "unresolved_questions": []}
+        out.update(changes)
+        return validate("auditor", out, METRICS, NAMES, audited=GOOD)
+
+    def test_clean_and_quoted_findings_pass(self):
+        self.assertEqual(self.audit(), [])                                   # whitespace / case don't matter
+        self.assertEqual(self.audit(status="no_issue_found", findings=[]), [])
+
+    def test_quote_must_be_in_the_explanation(self):
+        bad = dict(self.FINDING, quote="Detroit won 9 straight.")
+        self.assertIn("quote not found in the explanation", self.audit(findings=[bad]))
+        self.assertIn("quote not found in the explanation", self.audit(findings=[dict(self.FINDING, quote="  ")]))
+
+    def test_status_ids_numbers_and_shape(self):
+        self.assertIn("status must be review_required exactly when there are findings", self.audit(status="no_issue_found"))
+        self.assertIn("status must be review_required exactly when there are findings", self.audit(findings=[]))
+        self.assertIn("unknown metric_id 'p_away'", self.audit(findings=[dict(self.FINDING, metric_ids=["p_away"])]))
+        self.assertTrue(any("not supplied" in e for e in
+                            self.audit(findings=[dict(self.FINDING, description="They won 71% of road games.")])))
+        self.assertTrue(self.audit(findings=[dict(self.FINDING, classification="probably_wrong")]))
+        self.assertTrue(self.audit(probability=0.3))                         # no extra keys (no numbers to smuggle)
+
+
 class ValidateTest(unittest.TestCase):
     def test_good_output_passes(self):
         self.assertEqual(check(GOOD), [])

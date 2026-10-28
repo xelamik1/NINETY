@@ -158,6 +158,7 @@ class AIClient:
             usage = reply.get("usage") or {}
             tokens_in, tokens_out = int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
             text = reply["choices"][0]["message"]["content"]
+            cut_off = reply["choices"][0].get("finish_reason") == "length"
         except (ValueError, KeyError, IndexError, TypeError):
             self._log(call_id + "#final", "failed", reserve, role, prompt_hash, latency_ms=latency)
             raise AIError(f"{self.provider} returned an unreadable reply") from None
@@ -169,6 +170,8 @@ class AIClient:
                 raise ValueError
         except ValueError:
             self._log(call_id + "#final", "failed", cost, role, prompt_hash, tokens_in, tokens_out, latency)
+            if cut_off:      # the schema needs more room than max_tokens: raise the caller's MAX_TOKENS
+                raise AIError(f"{self.provider} reply was cut off at max_tokens={max_tokens}") from None
             raise AIError(f"{self.provider} reply was not a JSON object") from None
         self._log(call_id + "#final", "ok", cost, role, prompt_hash, tokens_in, tokens_out, latency)
         if self.run:

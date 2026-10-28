@@ -12,7 +12,7 @@ from ..ai.client import AIClient, AIError
 from ..ai.validate import validate
 from ..sports.nba import teams
 
-MAX_TOKENS = 700
+MAX_TOKENS = 1400               # was 700: 64% of reviews were cut off mid-JSON (failed, still billed)
 
 
 def _name(x):
