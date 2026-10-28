@@ -20,8 +20,8 @@ from ..ai.validate import band_word, template_reasoning, validate
 from ..sports.nba import teams
 from . import value
 
-MAX_TOKENS = 700
-AUDIT_TOKENS = 600
+MAX_TOKENS = 1200               # was 700: long but valid replies were cut off mid-JSON (failed, still billed)
+AUDIT_TOKENS = 900
 AUDIT_EVERY = 4                 # audit 1 in 4 AI explanations (deterministic by forecast id)
 MAX_REST_DAYS = 14
 

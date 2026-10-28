@@ -10,7 +10,7 @@ from ..ai.client import AIClient, AIError
 from ..ai.validate import band_word, template_reasoning, validate
 from . import value
 
-MAX_TOKENS = 700
+MAX_TOKENS = 1200               # was 700: long replies were cut off mid-JSON
 MARKET_LAYER = {"1x2": "match_result", "btts": "btts", "total": "soccer_total", "spread": "soccer_spread"}
 
 

@@ -103,6 +103,14 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(len(final), 1)
         self.assertGreater(final[0]["cost_usd"], 0)        # tokens were still billed
 
+    def test_cut_off_reply_named_as_such(self):
+        status, body = reply('{"summary": "half a sent', tokens_out=700)
+        data = json.loads(body)
+        data["choices"][0]["finish_reason"] = "length"
+        t = FakeTransport((status, json.dumps(data).encode()))
+        with self.assertRaisesRegex(ai.AIError, "cut off at max_tokens=700"):
+            self.client(transport=t).complete_json(MESSAGES, role="x", max_tokens=700)
+
     def test_missing_key_and_bad_max_tokens(self):
         with self.assertRaises(ai.AIError):
             self.client(key=None).complete_json(MESSAGES, role="x")
