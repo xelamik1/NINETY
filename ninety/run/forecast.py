@@ -85,8 +85,8 @@ MAIN_LINES = 7
 
 def market_lines(store, game):
     """Kalshi lines stored for this game -> {"total": [...], "spread": [(team_id, line)], "team_total": [(team_id, line)]}."""
-    rows = store.select("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi",
-                                            "match_status": "matched"}, limit=1000)
+    from .value import game_prices
+    rows = game_prices(store, game["game_id"], venue="kalshi", match_status="matched")
     totals = sorted({r["line"] for r in rows if r["market_type"] == "total" and r["line"] is not None})
     spreads = sorted({(r["selection"], r["line"]) for r in rows if r["market_type"] == "spread" and r["line"]})
     team_totals = sorted({(r["selection"].split("|")[0], r["line"]) for r in rows

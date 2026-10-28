@@ -17,8 +17,10 @@ def latest_by_instrument(store, game_ids):
     """{(venue, instrument): newest stored snapshot} for the given games (one read per game)."""
     latest = {}
     for gid in sorted(g for g in game_ids if g):
-        for r in store.select("price_snapshots", {"game_id": gid}, order_by="observed_at", descending=True, limit=1000):
-            latest.setdefault((r["venue"], r["instrument"]), r)
+        # every row (paged, oldest first; newest wins): a capped read missed instruments on busy games, which
+        # then looked new and were stored again unchanged
+        for r in store.select_all("price_snapshots", {"game_id": gid}, order_by="observed_at"):
+            latest[(r["venue"], r["instrument"])] = r
     return latest
 
 

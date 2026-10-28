@@ -30,8 +30,8 @@ def _instant(value):
 
 
 def kalshi_lines(store, game):
-    rows = store.select("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi", "match_status": "matched"},
-                        limit=1000)
+    from .value import game_prices
+    rows = game_prices(store, game["game_id"], venue="kalshi", match_status="matched")
     totals = sorted({r["line"] for r in rows if r["market_type"] == "total" and r["line"] is not None})
     spreads = sorted({(r["selection"], r["line"]) for r in rows if r["market_type"] == "spread" and r["line"]})
     return totals, spreads
@@ -53,8 +53,8 @@ def corner_rows(store, game, packet, add):
         return None                  # C11d: no approved corners model (C14: no skill) -> nothing to store
     ensure_registered(store, chosen, game["league_id"])
     dist = chosen["plugin"].predict(packet, chosen["params"], chosen["version_id"])
-    rows = store.select("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi", "market_type": "corners_total"},
-                        limit=200)
+    from .value import game_prices
+    rows = game_prices(store, game["game_id"], venue="kalshi", market_type="corners_total")
     lines = sorted({r["line"] for r in rows if r["line"] is not None}) or list(CORNER_LINES)
     pmf = list(dist.pmf)
     distribution = {"start": 0, "probs": [round(p, 5) for p in pmf], "stat": "corners_total",

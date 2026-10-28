@@ -30,8 +30,7 @@ def market_probability(store, forecast, game, cache):
     """De-vigged market probability for the forecast's outcome at its made_at, or None."""
     key = forecast["game_id"]
     if key not in cache:
-        cache[key] = store.select("price_snapshots", {"game_id": key, "match_status": "matched"},
-                                  order_by="observed_at", limit=1000)
+        cache[key] = value.game_prices(store, key, match_status="matched")
     moment = _instant(forecast["made_at"])
     best = {}
     for r in cache[key]:

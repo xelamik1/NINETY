@@ -87,6 +87,18 @@ class ValueViewTest(unittest.TestCase):
     def view(self, as_of=None, min_edge=0.03):
         return value.value_view(self.store, [GAME], as_of=as_of, min_edge=min_edge)
 
+    def test_newest_price_found_past_one_thousand_rows(self):
+        # audit 2026-10-28: a capped read returned the OLDEST 1,000 rows, so busy games showed stale prices
+        old = [dict(price(i, "kalshi", "total", "over", 0.30, 0.32, line=200.5 + i),
+                    observed_at=(MADE - timedelta(hours=3, seconds=i)).isoformat()) for i in range(1100)]
+        for i in range(0, len(old), 400):
+            self.store.insert("price_snapshots", old[i:i + 400])
+        self.store.insert("price_snapshots", dict(price(5000, "kalshi", "moneyline", GAME["home_id"], 0.50, 0.52),
+                                                  instrument="I0"))       # newest quote of an old instrument
+        got = {(p["venue"], p["instrument"]): p for p in value.latest_prices(self.store, GAME["game_id"], MADE)}
+        self.assertEqual(len(got), 1100)
+        self.assertEqual(got[("kalshi", "I0")]["yes_ask"], 0.52)
+
     def test_started_game_is_never_a_pick(self):
         # after kickoff the latest price is in-play (it knows the score): comparing a pre-game forecast is meaningless
         self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.62)])

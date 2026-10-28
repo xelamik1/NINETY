@@ -37,10 +37,15 @@ def kalshi_fee(price, contracts=1):
     return math.ceil(round(raw * 100, 9)) / 100 / contracts
 
 
+def game_prices(store, game_id, **where):
+    """EVERY stored price row of one game (paged, oldest first). A single read stops at 1,000 rows and
+    returned the OLDEST ones: busy games (opening night: 1,950 rows) silently lost their newest prices."""
+    return store.select_all("price_snapshots", {"game_id": game_id, **where}, order_by="observed_at")
+
+
 def latest_prices(store, game_id, as_of):
     """Newest snapshot per instrument observed at or before `as_of`."""
-    rows = store.select("price_snapshots", {"game_id": game_id, "match_status": "matched"},
-                        order_by="observed_at", limit=1000)
+    rows = game_prices(store, game_id, match_status="matched")
     best = {}
     for r in rows:
         if _instant(r["observed_at"]) <= as_of:
