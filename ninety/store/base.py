@@ -214,6 +214,15 @@ class Store:
 
     def select_all(self, table_name, where=None, order_by=None, page=1000, max_rows=200_000, newer_than=None):
         """Every matching row, page by page. The primary key breaks ties so pages never overlap."""
+        rows = []
+        for batch in self.pages(table_name, where, order_by, page, newer_than):
+            rows.extend(batch)
+            if len(batch) == page and len(rows) >= max_rows:
+                raise StoreError(f"{table_name}: more than {max_rows} rows; narrow the query")
+        return rows
+
+    def pages(self, table_name, where=None, order_by=None, page=1000, newer_than=None):
+        """Yields every matching row one page (list) at a time, without holding them all (backups)."""
         spec = table(table_name)
         self._check_newer(spec, newer_than)
         if order_by not in spec.columns:
@@ -222,14 +231,14 @@ class Store:
             if column not in spec.columns:
                 raise StoreError(f"unknown column {column} in {table_name}")
         order = [order_by] + [c for c in spec.primary_key if c != order_by]
-        rows = []
+        offset = 0
         while True:
-            batch = self._select(table_name, where or {}, order, False, page, len(rows), newer_than)
-            rows.extend(batch)
+            batch = self._select(table_name, where or {}, order, False, page, offset, newer_than)
+            if batch:
+                yield batch
             if len(batch) < page:
-                return rows
-            if len(rows) >= max_rows:
-                raise StoreError(f"{table_name}: more than {max_rows} rows; narrow the query")
+                return
+            offset += len(batch)
 
     def latest(self, table_name, where=None, order_by="observed_at"):
         rows = self.select(table_name, where, order_by=order_by, descending=True, limit=1)
