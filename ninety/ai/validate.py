@@ -84,7 +84,7 @@ def _texts(value):
             yield from _texts(item)
     elif isinstance(value, dict):
         for k, item in value.items():
-            if k not in ("metric_id", "evidence_refs", "scope_key"):
+            if k not in ("metric_id", "metric_ids", "evidence_refs", "scope_key", "quote"):
                 yield from _texts(item)
 
 
@@ -123,8 +123,13 @@ def _check_shape(obj, schema, path, errors):
                         errors.append(f"{where}[{i}] too long")
 
 
-def validate(role, output, metrics, names=(), probability=None, refs=()):
-    """-> list of problems (empty = OK to show). refs: ids the AI may cite in evidence_refs."""
+def _plain(text):
+    return " ".join(str(text).split()).lower()
+
+
+def validate(role, output, metrics, names=(), probability=None, refs=(), audited=None):
+    """-> list of problems (empty = OK to show). refs: ids the AI may cite in evidence_refs.
+    audited: (auditor only) the explanation being audited; every quote must be its exact words."""
     errors = []
     _check_shape(output, SCHEMAS[role], "", errors)
     if errors:
@@ -148,6 +153,18 @@ def validate(role, output, metrics, names=(), probability=None, refs=()):
             for ref in item.get("evidence_refs", []):
                 if ref not in allowed_refs:
                     errors.append(f"unknown evidence ref {ref!r}")
+    if role == "auditor":
+        # quotes are excluded from the number check (they are the writer's words, already checked)
+        # but must really be in the explanation: an auditor can't complain about text that isn't there
+        written = _plain(" | ".join(_texts(audited or {})))
+        for item in output["findings"]:
+            if not _plain(item["quote"]) or _plain(item["quote"]) not in written:
+                errors.append("quote not found in the explanation")
+            for mid in item["metric_ids"]:
+                if mid not in metrics:
+                    errors.append(f"unknown metric_id {mid!r}")
+        if (output["status"] == "review_required") != bool(output["findings"]):
+            errors.append("status must be review_required exactly when there are findings")
     if role == "reasoner" and probability is not None:
         expected = band_word(probability)
         if output["confidence_words"] != expected:

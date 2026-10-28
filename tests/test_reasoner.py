@@ -10,13 +10,22 @@ from tests.test_plugins import CUTOFF, UPCOMING, store_with_games
 class FakeAI:
     """Answers with an explanation built from the packet it was sent (like a well-behaved model)."""
 
-    def __init__(self, invent=False, hype=False):
-        self.invent, self.hype, self.calls = invent, hype, 0
+    def __init__(self, invent=False, hype=False, audit="clean"):
+        self.invent, self.hype, self.audit, self.calls, self.audits = invent, hype, audit, 0, 0
 
     def complete_json(self, messages, role, max_tokens=800, prompt_hash=None, temperature=0.2):
         import json
-        self.calls += 1
         data = json.loads(messages[1]["content"].split("\n", 1)[1])
+        if role == "auditor":
+            self.audits += 1
+            said = data["explanation_to_audit"]["summary"]
+            finding = {"category": "number_reading", "classification": "confirmed_contract_violation",
+                       "quote": said if self.audit == "violation" else "words the writer never wrote",
+                       "metric_ids": ["p_selection"], "description": "Calls the selection a favourite below even odds."}
+            content = ({"status": "no_issue_found", "findings": [], "unresolved_questions": []} if self.audit == "clean"
+                       else {"status": "review_required", "findings": [finding], "unresolved_questions": []})
+            return AIResult(content, 500, 80, 0.0004, "ai:fake-audit", "deepseek-chat")
+        self.calls += 1
         p = data["metrics"]["p_selection"]["value"]
         summary = f"The model gives {data['forecast']['selection']} {p * 100:.1f}%."
         if self.invent:
@@ -96,6 +105,53 @@ class ReasonerTest(unittest.TestCase):
         r = self.explained(without)[0]
         self.assertEqual(r["reasoning_json"]["source"], "template")
         self.assertIn("AI monthly cap is 0", r["reasoning_json"]["errors"][0])
+
+    def test_audit_sample_is_deterministic_quarter(self):
+        from ninety.run import reason
+        picked = [reason.audited(f"fc:{i}") for i in range(4000)]
+        self.assertAlmostEqual(sum(picked) / len(picked), 1 / reason.AUDIT_EVERY, delta=0.03)
+        self.assertEqual(picked, [reason.audited(f"fc:{i}") for i in range(4000)])
+
+    def audited_run(self, ai):
+        from ninety.run import reason
+        with mock.patch.object(reason, "AUDIT_EVERY", 1):           # audit every explanation
+            return self.run_slate(ai)
+
+    def test_clean_audit_keeps_explanation(self):
+        ai = FakeAI(audit="clean")
+        run, rows = self.audited_run(ai)
+        self.assertEqual(ai.audits, 3)
+        for r in self.explained(rows):
+            self.assertEqual(r["reasoning_json"]["source"], "ai")
+            self.assertEqual(r["reasoning_json"]["audit"]["source"], "ai")
+            self.assertEqual(r["reasoning_json"]["audit"]["output"]["status"], "no_issue_found")
+        self.assertEqual(run.counts["audits"], 3)
+
+    def test_confirmed_violation_shows_template_numbers_unchanged(self):
+        _, clean = self.audited_run(FakeAI(audit="clean"))
+        other = store_with_games()
+        try:
+            self.store, keep = other, self.store
+            run, flagged = self.audited_run(FakeAI(audit="violation"))
+        finally:
+            self.store.close()
+            self.store = keep
+        for r in self.explained(flagged):
+            self.assertEqual(r["reasoning_json"]["source"], "template")
+            self.assertIn("Automatic summary", r["reasoning"])
+            self.assertTrue(r["reasoning_json"]["errors"][0].startswith("auditor: number_reading"))
+            self.assertEqual(r["reasoning_json"]["audit"]["output"]["status"], "review_required")
+        self.assertEqual(run.counts["explanations_quarantined"], 3)
+        probs = lambda rows: sorted((r["market_type"], r["selection"], r["line"], r["probability"]) for r in rows)
+        self.assertEqual(probs(clean), probs(flagged))               # the auditor never changes a number
+
+    def test_audit_with_invented_quote_is_void(self):
+        run, rows = self.audited_run(FakeAI(audit="bad_quote"))
+        for r in self.explained(rows):
+            self.assertEqual(r["reasoning_json"]["source"], "ai")      # explanation kept
+            self.assertEqual(r["reasoning_json"]["audit"]["source"], "rejected")
+            self.assertIn("quote not found in the explanation", r["reasoning_json"]["audit"]["errors"])
+        self.assertEqual(run.counts["audits_rejected"], 3)
 
     def test_rerun_does_not_call_ai_again(self):
         ai = FakeAI()

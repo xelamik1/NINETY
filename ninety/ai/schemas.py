@@ -47,4 +47,19 @@ CONCLUSION_WRITER = {
                                                         "max_items": 6, "item_type": str, "item_max": 64}}},
 }
 
-SCHEMAS = {"reasoner": REASONER, "reviewer": REVIEWER, "conclusion_writer": CONCLUSION_WRITER}
+# R3 — explanation auditor: points at problems in a pregame explanation (exact quotes); changes nothing.
+AUDIT_CATEGORIES = ("number_reading", "direction", "support", "missingness", "outside_knowledge", "value_claim", "rules")
+AUDITOR = {
+    "status": {"type": str, "required": True, "choices": ("no_issue_found", "review_required")},
+    "findings": {"type": list, "required": True, "max_items": 5,
+                 "item": {"category": {"type": str, "required": True, "choices": AUDIT_CATEGORIES},
+                          "classification": {"type": str, "required": True,
+                                             "choices": ("confirmed_contract_violation", "supported_risk",
+                                                         "unresolved_conflict")},
+                          "quote": {"type": str, "required": True, "max": 240},
+                          "metric_ids": {"type": list, "required": True, "max_items": 4, "item_type": str, "item_max": 64},
+                          "description": {"type": str, "required": True, "max": 240}}},
+    "unresolved_questions": {"type": list, "required": True, "max_items": 4, "item_type": str, "item_max": 200},
+}
+
+SCHEMAS = {"reasoner": REASONER, "reviewer": REVIEWER, "conclusion_writer": CONCLUSION_WRITER, "auditor": AUDITOR}
