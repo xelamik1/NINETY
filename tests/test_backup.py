@@ -30,15 +30,20 @@ class BackupTest(unittest.TestCase):
     def test_incremental_stores_each_row_once(self):
         self.store.insert("games", [game(i, NOW - timedelta(hours=5)) for i in range(3)])
         first = backup.backup(self.store, self.root, now=NOW)
-        self.assertEqual(first["games"], {"new": 3, "rows": 3})
+        self.assertEqual(first["games"], {"new": 3, "rows": 3, "kind": "incremental"})
         # a row created 5 minutes before the last synced row (inside the overlap) + one created later
         self.store.insert("games", [game(3, NOW - timedelta(hours=5, minutes=5)), game(4, NOW + timedelta(minutes=30))])
         second = backup.backup(self.store, self.root, now=NOW + timedelta(hours=1))
-        self.assertEqual(second["games"], {"new": 2, "rows": 5})          # the 3 old rows are not stored again
+        self.assertEqual(second["games"], {"new": 2, "rows": 5, "kind": "incremental"})          # the 3 old rows are not stored again
         third = backup.backup(self.store, self.root, now=NOW + timedelta(hours=2))
-        self.assertEqual(third["games"], {"new": 0, "rows": 5})
+        self.assertEqual(third["games"], {"new": 0, "rows": 5, "kind": "incremental"})
         manifest = backup.load_manifest(self.root)
         self.assertEqual(len(manifest["tables"]["games"]["parts"]), 2)     # nothing new = no empty file
+        orphan = self.root / "games" / "part-19990101T000000.jsonl.gz"     # left by a crashed run
+        orphan.write_bytes(b"")
+        backup.backup(self.store, self.root, now=NOW + timedelta(hours=3))
+        self.assertFalse(orphan.exists())
+        self.assertEqual(len(list((self.root / "games").glob("*.gz"))), 2)
         self.assertEqual(manifest["tables"]["teams"]["kind"], "snapshot")
 
     def test_snapshots_capture_changes_and_are_pruned(self):
@@ -57,7 +62,7 @@ class BackupTest(unittest.TestCase):
         backup.backup(self.store, self.root, now=NOW)
         self.store.insert("games", game(5000, NOW + timedelta(hours=1)))
         backup.backup(self.store, self.root, now=NOW + timedelta(hours=2))
-        result = backup.drill(self.root, Path(self.tmp.name) / "drill.sqlite")
+        result = backup.drill(self.root, Path(self.tmp.name) / "drill.sqlite", keep=True)
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["tables"]["games"], (1201, 1201))
         restored = LocalStore(result["path"])
@@ -76,6 +81,7 @@ class BackupTest(unittest.TestCase):
         (self.root / "manifest.json").write_text(__import__("json").dumps(manifest), encoding="utf-8")
         result = backup.drill(self.root, Path(self.tmp.name) / "drill.sqlite")
         self.assertFalse(result["ok"])
+        self.assertFalse(Path(result["path"]).exists())                  # drill copy removed by default
         self.assertIn("games 4->3", backup.describe_drill(result))
 
 

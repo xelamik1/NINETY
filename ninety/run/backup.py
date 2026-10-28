@@ -122,9 +122,14 @@ def backup(store, root=ROOT, now=None):
             entry = {"kind": "snapshot", "snapshots": snaps, "rows": snaps[-1]["rows"] if snaps else 0}
             count = entry["rows"]
         manifest["tables"][name] = entry
-        summary[name] = {"new": count, "rows": entry["rows"]}
+        summary[name] = {"new": count, "rows": entry["rows"], "kind": entry["kind"]}
     manifest["last_backup"] = now.isoformat()
     _save_manifest(root, manifest)
+    # files of a backup that crashed before saving its manifest are not part of any backup: remove them
+    kept = {f for e in manifest["tables"].values() for f in [p["file"] for p in e.get("parts", []) + e.get("snapshots", [])]}
+    for path in root.glob("*/*.jsonl.gz"):
+        if path.relative_to(root).as_posix() not in kept:
+            path.unlink()
     return summary
 
 
@@ -156,8 +161,9 @@ def restore(target, root=ROOT):
     return loaded
 
 
-def drill(root=ROOT, path=None):
-    """Restore into a fresh local SQLite file and compare row counts with the manifest.
+def drill(root=ROOT, path=None, keep=False):
+    """Restore into a fresh local SQLite file and compare row counts with the manifest (file deleted after
+    unless keep=True: it is as big as the brain and the PC folder syncs to OneDrive).
     -> {"ok": bool, "tables": {name: (expected, restored)}, "last_backup": iso, "path": str}."""
     from ..store.local import LocalStore
     root = Path(root)
@@ -176,22 +182,27 @@ def drill(root=ROOT, path=None):
             counts[name] = (entry["rows"], got)
     finally:
         target.close()
+        if not keep:
+            for suffix in ("", "-wal", "-shm"):
+                Path(str(path) + suffix).unlink(missing_ok=True)
     # leagues: the local brain seeds its own league rows, so it may hold more than the backup
     ok = all(got == want or (name == "leagues" and got >= want) for name, (want, got) in counts.items())
     return {"ok": ok, "tables": counts, "last_backup": manifest.get("last_backup"), "path": str(path)}
 
 
 def describe(summary):
-    new = sum(v["new"] for v in summary.values() if v)
+    evidence = {k: v for k, v in summary.items() if v.get("kind") == "incremental"}
+    new = sum(v["new"] for v in evidence.values())
     total = sum(v["rows"] for v in summary.values())
-    top = sorted(((k, v["new"]) for k, v in summary.items() if v["new"]), key=lambda kv: -kv[1])[:5]
-    return (f"backup: {total:,} rows in {len(summary)} tables; this run wrote {new:,} "
-            f"({', '.join(f'{k} {n:,}' for k, n in top) or 'nothing new'})")
+    top = sorted(((k, v["new"]) for k, v in evidence.items() if v["new"]), key=lambda kv: -kv[1])[:5]
+    copied = sum(v["rows"] for k, v in summary.items() if k not in evidence)
+    return (f"backup: {total:,} rows in {len(summary)} tables; new evidence rows {new:,} "
+            f"({', '.join(f'{k} {n:,}' for k, n in top) or 'nothing new'}); full copy of {copied:,} reference rows")
 
 
 def describe_drill(result):
     bad = [f"{k} {want}->{got}" for k, (want, got) in result["tables"].items() if got != want and k != "leagues"]
     head = "restore drill OK" if result["ok"] else "restore drill FAILED"
     rows = sum(got for _, got in result["tables"].values())
-    return (f"{head}: {rows:,} rows restored into {result['path']} from the backup of {result['last_backup']}"
+    return (f"{head}: {rows:,} rows restored into a fresh local brain from the backup of {result['last_backup']}"
             + (f"; mismatches: {', '.join(bad)}" if bad else ""))
