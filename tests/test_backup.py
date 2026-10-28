@@ -73,6 +73,24 @@ class BackupTest(unittest.TestCase):
             restored.close()
         self.assertIn("restore drill OK", backup.describe_drill(result))
 
+    def test_restore_backup_command_only_into_empty_brain(self):
+        from tests.test_cli_main import run
+        self.store.insert("games", [game(i, NOW - timedelta(hours=1)) for i in range(3)])
+        backup.backup(self.store, self.root, now=NOW)
+        code, text = run(["restore-backup", "--confirm", "--from", str(self.root)], self.store)
+        self.assertNotEqual(code, 0)                                         # the source brain has rows
+        self.assertEqual(len(self.store.select("games")), 3)
+        empty = LocalStore()
+        try:
+            code, _ = run(["restore-backup", "--from", str(self.root)], empty)
+            self.assertNotEqual(code, 0)                                     # --confirm required
+            code, text = run(["restore-backup", "--confirm", "--from", str(self.root)], empty)
+            self.assertEqual(code, 0, text)
+            self.assertEqual(len(empty.select("games")), 3)
+            self.assertEqual(empty.get("teams", {"team_id": "nba:team:BOS"})["name"], "Boston")
+        finally:
+            empty.close()
+
     def test_drill_catches_a_missing_part(self):
         self.store.insert("games", [game(i, NOW - timedelta(hours=1)) for i in range(3)])
         backup.backup(self.store, self.root, now=NOW)
