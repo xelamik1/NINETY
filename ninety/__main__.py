@@ -635,11 +635,13 @@ def _fmt_metrics(name, m):
           (("--opponent",), {"action": "store_true",
                              "help": "props: keep the champion's settings, search only the opponent weight (C20)"}),
           (("--early",), {"action": "store_true",
-                          "help": "totals: keep the champion's settings, search only the early-season boost (C18)"})])
+                          "help": "totals: keep the champion's settings, search only the early-season boost (C18)"}),
+          (("--b2b",), {"action": "store_true",
+                        "help": "totals: keep the champion's settings, search only the back-to-back margin cost (C21)"})])
 def train_command(ctx, args):
     from .models import trainer
     if args.kind == "totals":
-        return _train_totals(ctx, early=args.early, luck=args.luck)
+        return _train_totals(ctx, early=args.early, luck=args.luck, b2b=args.b2b)
     if args.kind == "soccer":
         return _train_soccer(ctx, lineups=args.lineups, around=args.around)
     if args.kind == "props":
@@ -681,9 +683,9 @@ def train_command(ctx, args):
     return "\n".join(lines)
 
 
-def _train_totals(ctx, early=False, luck=False):
+def _train_totals(ctx, early=False, luck=False, b2b=False):
     from .models import trainer
-    version_id, r = trainer.run_totals_training(ctx.store, ctx.run, early=early, luck=luck)
+    version_id, r = trainer.run_totals_training(ctx.store, ctx.run, early=early, luck=luck, b2b=b2b)
     b = r["blocks"]
 
     def row(name, m):
