@@ -105,8 +105,25 @@ def restore_drill_cmd(ctx, args):
     result = backup.drill()
     ctx.run.count("rows_restored", sum(got for _, got in result["tables"].values()))
     if not result["ok"]:
-        raise RuntimeError(backup.describe_drill(result))
+        raise ValueError(backup.describe_drill(result))
     return backup.describe_drill(result)
+
+
+@command("restore-backup", "DISASTER ONLY: refill an EMPTY brain (new Supabase project, schema applied) from runtime/backups.",
+         [(("--confirm",), {"action": "store_true", "help": "required: you are restoring into an empty brain"}),
+          (("--from",), {"dest": "source", "default": "runtime/backups", "help": "backup folder"})])
+def restore_backup_cmd(ctx, args):
+    from .run import backup
+    from .store.schema import tables
+    if not args.confirm:
+        raise ValueError("add --confirm: this loads the whole backup into the configured brain")
+    used = [name for name in tables() if name not in ("leagues", "runs") and ctx.store.select(name, limit=1)]   # runs: this command's own row
+    if used:
+        raise ValueError(f"the brain is not empty ({', '.join(used[:5])} have rows); restore only into a new, empty one")
+    loaded = backup.restore(ctx.store, args.source)
+    ctx.run.count("rows_restored", sum(loaded.values()))
+    return f"restored {sum(loaded.values()):,} rows into {ctx.store.backend}: " + \
+        ", ".join(f"{k} {v:,}" for k, v in sorted(loaded.items(), key=lambda kv: -kv[1])[:6])
 
 
 @command("load-rosters", "Load current NBA rosters (who plays where now, incl. players with no games yet).", [])
