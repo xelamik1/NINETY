@@ -165,10 +165,12 @@ class SupabaseStore(Store):
             raise StoreError("storage_report returned an unexpected shape")
         return report
 
-    def _select(self, table_name, where, order_by, descending, limit, offset=0, newer_than=None):
+    def _select(self, table_name, where, order_by, descending, limit, offset=0, newer_than=None, after=None):
         query = self._filters(table_name, where)
         if newer_than:
             query[newer_than[0]] = "gt." + _utc_text(newer_than[1])
+        if after:
+            query[after[0]] = "gt." + str(after[1])
         columns = [order_by] if isinstance(order_by, str) else list(order_by or [])
         if columns:
             query["order"] = ",".join(f"{c}.{'desc' if descending else 'asc'}" for c in columns)

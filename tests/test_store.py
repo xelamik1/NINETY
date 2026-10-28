@@ -56,7 +56,9 @@ class FakePostgrest:
                     if row.get(column) is not None:
                         return False
                 elif rule.startswith("gt."):
-                    if row.get(column) is None or _instant(row[column]) <= _instant(rule[3:]):
+                    timed = tables()[table].types[column] == "timestamptz"
+                    value = (lambda v: _instant(v)) if timed else str
+                    if row.get(column) is None or value(row[column]) <= value(rule[3:]):
                         return False
                 elif rule.startswith("in.("):
                     if str(row.get(column)) not in _in_values(rule):
@@ -213,6 +215,16 @@ class PagingContract:
         got = self.store.select_all("games", order_by="observed_at", page=5)
         self.assertEqual(sorted(r["id"] for r in got), sorted(r["id"] for r in rows))
         self.assertEqual(len(got), 23)
+
+    def test_pages_by_primary_key_use_keyset_not_offset(self):
+        rows = [{**game(), "id": f"k{i:03d}", "game_id": f"espn:nba:game:{i}"} for i in range(23)]
+        self.store.insert("games", rows)
+        pages = list(self.store.pages("games", order_by="id", page=5))
+        self.assertEqual([len(p) for p in pages], [5, 5, 5, 5, 3])
+        self.assertEqual([r["id"] for p in pages for r in p], sorted(r["id"] for r in rows))
+        calls = getattr(self.store.transport, "calls", None) if hasattr(self.store, "transport") else None
+        if calls is not None:
+            self.assertFalse(any("offset=" in url for method, url, _ in calls if method == "GET" and "order=id" in url))
 
     def test_newer_than_returns_only_later_rows(self):
         rows = [{**game(), "id": f"n{i}", "game_id": f"espn:nba:game:{i}",

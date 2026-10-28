@@ -132,6 +132,13 @@ def default_actions(settings):
         report = storage.check(store, now=now)          # storage watch (C11), once a day
         if report["warn"]:
             run.note(storage.describe(report).replace("\n", " "))
+        if store.backend == "supabase":                   # A9: daily backup (the free plan keeps none)
+            from . import backup
+            try:
+                summary = backup.backup(store, now=now)
+                run.count("backup_rows_new", sum(v["new"] for v in summary.values()))
+            except Exception as exc:                      # never blocks the rest of catch-up; retried tomorrow
+                run.note(f"backup FAILED: {type(exc).__name__}: {str(exc)[:200]}")
         for comp, season in CATCHUP:
             soccer_backfill.run_season(store, run, comp, season, max_requests=40, delay=1.0)
 
