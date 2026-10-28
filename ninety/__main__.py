@@ -90,6 +90,25 @@ def storage_cmd(ctx, args):
     return storage.describe(report)
 
 
+@command("backup", "Copy the brain to runtime/backups (only new evidence rows after the first run). Autopilot does this daily.", [])
+def backup_cmd(ctx, args):
+    from .run import backup
+    summary = backup.backup(ctx.store)
+    ctx.run.count("rows_new", sum(v["new"] for v in summary.values()))
+    ctx.run.count("rows_total", sum(v["rows"] for v in summary.values()))
+    return backup.describe(summary)
+
+
+@command("restore-drill", "Prove the backup works: load it into a fresh local brain and check every table's row count.", [])
+def restore_drill_cmd(ctx, args):
+    from .run import backup
+    result = backup.drill()
+    ctx.run.count("rows_restored", sum(got for _, got in result["tables"].values()))
+    if not result["ok"]:
+        raise RuntimeError(backup.describe_drill(result))
+    return backup.describe_drill(result)
+
+
 @command("load-rosters", "Load current NBA rosters (who plays where now, incl. players with no games yet).", [])
 def load_rosters(ctx, args):
     from .sports.nba import rosters
