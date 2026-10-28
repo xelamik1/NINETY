@@ -79,6 +79,10 @@ class WebTest(unittest.TestCase):
         self.assertIn("textContent", page)
         self.assertNotIn("innerHTML", page)                     # stored text is never rendered as HTML
         self.assertEqual(self.get("/game/abc")[0], 200)
+        # audit 2026-10-28: a bad or huge days value was a 500 / an unbounded report
+        self.assertEqual(self.get("/api/report?days=7")[0], 200)
+        for bad in ("abc", "0", "100000"):
+            self.assertEqual(self.get(f"/api/report?days={bad}")[0], 400)
 
     def test_no_secrets_in_responses(self):
         for path in (f"/api/slate?league=NBA&date={DAY}", f"/api/game/{UPCOMING['game_id']}", "/"):

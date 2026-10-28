@@ -94,7 +94,6 @@ def backup(store, root=ROOT, now=None):
     summary = {}
     for name, spec in tables().items():
         entry = manifest["tables"].get(name)
-        folder = root / name
         if spec.rule == "append_only" and "created_at" in spec.columns:
             entry = entry if entry and entry.get("kind") == "incremental" else {"kind": "incremental", "parts": [], "rows": 0}
             since = entry.get("synced_until")

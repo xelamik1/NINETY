@@ -17,6 +17,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import data, live
 
 CACHE_SECONDS = 60
+CACHE_MAX = 500
+MAX_REPORT_DAYS = 90
 LIVE_SECONDS = 30
 LEAGUES = ("NBA", "EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL")
 
@@ -138,7 +140,11 @@ def make_handler(store_factory, report_fn=None):
             if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
                 return hit[1]
             value = fn()
-            cache[key] = (time.monotonic(), value)
+            now = time.monotonic()
+            if len(cache) > CACHE_MAX:         # live / search keys are new every poll: drop expired ones
+                for old in [k for k, (at, _) in list(cache.items()) if now - at >= CACHE_SECONDS]:
+                    cache.pop(old, None)
+            cache[key] = (now, value)
             return value
 
         def do_GET(self):
@@ -174,7 +180,12 @@ def make_handler(store_factory, report_fn=None):
                     term = (q.get("q") or [""])[0][:60]
                     return self._json(self._cached(("search", term.lower()), lambda: live.search(store_factory(), term)))
                 if parts.path == "/api/report" and report_fn:
-                    days = int((q.get("days") or ["7"])[0])
+                    try:
+                        days = int((q.get("days") or ["7"])[0])
+                    except ValueError:
+                        days = 0
+                    if not 1 <= days <= MAX_REPORT_DAYS:
+                        return self._json({"error": f"days must be 1-{MAX_REPORT_DAYS}"}, 400)
                     return self._json(self._cached(("report", days), lambda: report_fn(days)))
                 return self._json({"error": "not found"}, 404)
             except Exception as exc:              # noqa: BLE001 — never leak internals

@@ -86,6 +86,8 @@ def grade(forecast, result, game, player_stat=None):
         corners = (result.get("details") or {}).get("corners_total")
         if corners is None:
             return "unresolved", None
+        if corners == line:
+            return "push", push_p          # a whole-number line can land exactly (was graded as a loss)
         hit = corners > line if sel == "over" else corners < line
         return ("win", p) if hit else ("loss", 1 - p)
     if market == "team_total":
@@ -143,10 +145,17 @@ def player_lines(store, game_id):
     return latest
 
 
+FULL_BOX = 5       # a team with at least this many player lines has its box score in
+
+
 def prop_value(lines, forecast):
     row = lines.get(forecast["player_id"])
     if row is None:
-        return "unresolved"
+        # not in the box score at all: inactive (= did not play, the prop voids) once his team's box score is
+        # in; before that we can't tell, so it waits (was: ungraded forever)
+        team = (forecast.get("inputs") or {}).get("team_id")
+        team_rows = sum(1 for r in lines.values() if r["team_id"] == team)
+        return "dnp" if team and team_rows >= FULL_BOX else "unresolved"
     if row["did_not_play"]:
         return "dnp"
     parts = [(row["stats"] or {}).get(k) for k in PROP_STATS[forecast["market_type"]]]

@@ -181,7 +181,7 @@ def pull_slate(ctx, args):
 
 
 def _pull_soccer_slate(ctx, competition, day):
-    from .sports.soccer import clubs, slate as soccer_slate
+    from .sports.soccer import slate as soccer_slate
     games = soccer_slate.pull(ctx.store, ctx.run, competition, day)
     names = {t["team_id"]: t["name"] for t in ctx.store.get_many(
         "teams", sorted({g[k] for g in games for k in ("home_id", "away_id")})).values()} if games else {}

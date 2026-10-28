@@ -106,6 +106,13 @@ class AutopilotTest(unittest.TestCase):
         self.assertIn("nba_window", rec.jobs())
         self.assertFalse(lock.exists())
 
+    def test_two_locks_at_the_same_instant_only_one_holds(self):
+        path = autopilot.Path(self.root) / "autopilot" / "race.lock"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with autopilot.Lock(path, et(9)) as first, autopilot.Lock(path, et(9)) as second:
+            self.assertEqual((first.held, second.held), (True, False))
+        self.assertFalse(path.exists())
+
     def test_dry_run_changes_nothing(self):
         rec = Recorder()
         report = self.tick(TIP - timedelta(minutes=50), rec, dry_run=True)

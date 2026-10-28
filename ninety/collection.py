@@ -1,7 +1,7 @@
 """Immutable acquisition snapshots and conservative as-of slate views."""
 from datetime import datetime, timezone
 import json
-from .contracts import require, digest, utc
+from .contracts import digest, utc
 from .providers import PROVIDERS, endpoint, normalize, fetch_json, validate_query, checked_response
 from .settings import Settings
 
