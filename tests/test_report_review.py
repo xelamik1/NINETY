@@ -16,7 +16,7 @@ class FakeReviewer:
     def __init__(self, invent=False):
         self.invent, self.calls = invent, 0
 
-    def complete_json(self, messages, role, max_tokens=800, prompt_hash=None, temperature=0.2):
+    def complete_json(self, messages, role, max_tokens=800, prompt_hash=None, temperature=0.2, priority="normal"):
         self.calls += 1
         data = json.loads(messages[1]["content"].split("\n", 1)[1])
         total = data["metrics"]["total_points"]["value"]

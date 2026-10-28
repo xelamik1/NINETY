@@ -70,8 +70,9 @@ def explain(store, run, settings, row, game, grid, home_mean, away_mean, names, 
         if client is None:
             from ..settings import Settings
             client = AIClient(settings or Settings(), store, run)      # no settings = AI off (cap 0)
+        from .reason import priority_for
         result = client.complete_json(assemble.messages(assembled), role="reasoner", max_tokens=MAX_TOKENS,
-                                      prompt_hash=assembled["prompt_hash"])
+                                      prompt_hash=assembled["prompt_hash"], priority=priority_for(store, row, game["game_id"]))
         model = result.model
         errors = validate("reasoner", result.content, metrics, [names[game["home_id"]], names[game["away_id"]]],
                           row["probability"])

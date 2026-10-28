@@ -23,6 +23,17 @@ from . import value
 MAX_TOKENS = 1200               # was 700: long but valid replies were cut off mid-JSON (failed, still billed)
 AUDIT_TOKENS = 900
 AUDIT_EVERY = 4                 # audit 1 in 4 AI explanations (deterministic by forecast id)
+NEAR_TIP = ("pregame_t60", "pregame_t15")
+
+
+def priority_for(store, row, game_id):
+    """A10: the first AI explanation of a game's market and the near-tip ones are what readers see most;
+    mid-day re-explanations are 'low' and only use the AI while today's share of the budget lasts."""
+    if row["horizon"] in NEAR_TIP:
+        return "normal"
+    earlier = store.select("forecasts", {"game_id": game_id, "market_type": row["market_type"]}, limit=1000)
+    explained = any((r.get("reasoning_json") or {}).get("source") == "ai" for r in earlier)
+    return "low" if explained else "normal"
 MAX_REST_DAYS = 14
 
 
@@ -97,7 +108,7 @@ def explain(store, run, settings, row, game, dist, win, packet, now, client=None
             from ..settings import Settings
             client = AIClient(settings or Settings(), store, run)      # no settings = AI off (cap 0)
         result = client.complete_json(assemble.messages(assembled), role="reasoner", max_tokens=MAX_TOKENS,
-                                      prompt_hash=assembled["prompt_hash"])
+                                      prompt_hash=assembled["prompt_hash"], priority=priority_for(store, row, game["game_id"]))
         model = result.model
         errors = validate("reasoner", result.content, metrics, names, row["probability"])
         if not errors:
@@ -135,7 +146,7 @@ def audit_explanation(store, run, client, market, data, explanation, metrics, na
     assemble.register(store, assembled)
     try:
         result = client.complete_json(assemble.messages(assembled), role="auditor", max_tokens=AUDIT_TOKENS,
-                                      prompt_hash=assembled["prompt_hash"])
+                                      prompt_hash=assembled["prompt_hash"], priority="low")
     except AIError as exc:
         return {"source": "none", "errors": [str(exc)[:200]], "prompt_hash": assembled["prompt_hash"]}
     errors = validate("auditor", result.content, metrics, names, audited=explanation)
