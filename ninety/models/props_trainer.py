@@ -24,6 +24,7 @@ EPS = 1e-9
 ROLE_GRID = ((False, 0.0), (True, 6.0), (True, 8.0), (True, 10.0), (True, 12.0))   # C5c: (role_minutes, new_starter_bump)
 LUCK_GRID = (0.0, 0.5, 0.75, 1.0)                                                   # C19b: luck_weight
 OPPONENT_GRID = (0.0, 0.25, 0.5, 0.75, 1.0)                                         # C20: opponent_weight
+BLOWOUT_GRID = (0.0, 0.05, 0.1, 0.15, 0.2)                                          # C23: blowout_weight
 
 
 def candidates():
@@ -32,9 +33,11 @@ def candidates():
         yield PropsParams(**dict(zip(keys, values)))
 
 
-def cases(games, by_game, labels, sample_every=SAMPLE_EVERY):
+def cases(games, by_game, labels, sample_every=SAMPLE_EVERY, margins=None):
     """-> list of (label, packet stub, team_id, player_id, {stat: actual}) for sampled games.
-    Built once; independent of the settings being compared."""
+    Built once; independent of the settings being compared.
+    margins (C23): {"dev": {game_id: expected margin}, "locked": {...}} from the team model; dev margins come from
+    a replay that never learned from locked games."""
     from ..features.nba import _stat_value, allowed_ratios, player_histories, player_long_rates, prop_priors
     out, dev_seen = [], 0
     for i, g in enumerate(games):
@@ -54,7 +57,8 @@ def cases(games, by_game, labels, sample_every=SAMPLE_EVERY):
             players, team_games = player_histories(earlier, by_game, team_id)
             starters = sorted(r["player_id"] for r in by_game.get(g["game_id"], []) if r["team_id"] == team_id and r.get("starter"))
             confirmed = {team_id: {"starters": starters, "starters_kind": "confirmed", "injuries": []}} if len(starters) == 5 else {}
-            packet = {"home_id": g["home_id"], "away_id": g["away_id"], "allowed": allowed,
+            margin = ((margins or {}).get("locked" if label == "locked" else "dev") or {}).get(g["game_id"])
+            packet = {"home_id": g["home_id"], "away_id": g["away_id"], "allowed": allowed, "expected_margin": margin,
                       "availability": confirmed, "players": {team_id: players}, "team_recent_games": {team_id: team_games},
                       "prop_priors": priors, "player_long": player_long_rates(earlier, by_game, set(players))}
             for r in by_game.get(g["game_id"], []):
@@ -86,12 +90,12 @@ def score(case_list, params, block):
             "losses": allv}
 
 
-def train(games, by_game, grid=None, compare=None):
+def train(games, by_game, grid=None, compare=None, margins=None):
     """compare: settings of the current champion (default: PropsParams()), scored on the same locked cases."""
     labels = split(games)
     full_grid = grid is None
     grid = list(grid or candidates())
-    case_list = cases(games, by_game, labels)
+    case_list = cases(games, by_game, labels, margins=margins)
     scored = [(score(case_list, p, "dev"), p) for p in grid]
     best_dev, best = min(scored, key=lambda sp: (sp[0]["log_score"], json.dumps(sp[1].as_dict(), sort_keys=True)))
     from . import metrics
@@ -106,26 +110,45 @@ def train(games, by_game, grid=None, compare=None):
             "trained_through": max(g["scheduled_at"] for g in games if labels[g["game_id"]].startswith("dev:"))}
 
 
-def run_training(store, run, league_id="NBA", roles=False, luck=False, opponent=False):
+def team_margins(store, games, by_game, labels, league_id="NBA", log_rows=None):
+    """C23: expected home margin per game from the champion team model (totals), recorded before each game.
+    -> {"dev": ..., "locked": ...}: the dev replay never learns from locked games (no leak into choosing)."""
+    from .absences import absences as missing_players, season_changes
+    from .boxsums import team_boxes
+    from .plugins import resolve
+    from .totals import replay
+    chosen = resolve(store, "totals", league_id)
+    params = chosen["params"]
+    boxes = team_boxes(store, league_id, rows=log_rows)
+    extra = {"absences": missing_players(games, by_game), "season_changes": season_changes(games, by_game)}
+    locked = frozenset(g["game_id"] for g in games if labels[g["game_id"]] == "locked")
+    return {"dev": {r["game_id"]: r["exp_margin"] for r in replay(games, boxes, params, no_update=locked, **extra)},
+            "locked": {r["game_id"]: r["exp_margin"] for r in replay(games, boxes, params, **extra)}}
+
+
+def run_training(store, run, league_id="NBA", roles=False, luck=False, opponent=False, blowout=False):
     """roles=True (C5c): keep the champion's settings, search only the role-aware minutes settings."""
     from ..features.nba import _logs_by_game
     from .boxsums import league_log_rows
     from .games import finished_games
     from .trainer import record_locked_look
     games = finished_games(store, league_id)
-    by_game = _logs_by_game(league_log_rows(store, league_id), datetime.max.replace(tzinfo=timezone.utc))
+    log_rows = league_log_rows(store, league_id)
+    by_game = _logs_by_game(log_rows, datetime.max.replace(tzinfo=timezone.utc))
     run.count("games", len(games))
     current = store.select("model_versions", {"league_id": league_id, "kind": "props_baseline", "status": "champion"}, limit=1)
     compare = PropsParams(**{k: v for k, v in current[0]["params"].items() if k in PropsParams.__dataclass_fields__}) if current else None
-    if roles or luck or opponent:
+    margins = team_margins(store, games, by_game, split(games), league_id, log_rows)      # C23 (used only by blowout versions)
+    if roles or luck or opponent or blowout:
         from dataclasses import replace
         base = compare or PropsParams()
         grid = ([replace(base, role_minutes=r, new_starter_bump=b) for r, b in ROLE_GRID] if roles
                 else [replace(base, luck_weight=w) for w in LUCK_GRID] if luck
-                else [replace(base, opponent_weight=w) for w in OPPONENT_GRID])
-        report = train(games, by_game, grid=grid, compare=compare)
+                else [replace(base, opponent_weight=w) for w in OPPONENT_GRID] if opponent
+                else [replace(base, blowout_weight=w) for w in BLOWOUT_GRID])
+        report = train(games, by_game, grid=grid, compare=compare, margins=margins)
     else:
-        report = train(games, by_game, compare=compare)
+        report = train(games, by_game, compare=compare, margins=margins)
     report["compared_with"] = current[0]["version_id"] if current else "default settings"
     params = PropsParams(**report["params"])
     row = {"version_id": f"{params.version_id(league_id)}-d{report['data_hash'][:8]}", "league_id": league_id,
