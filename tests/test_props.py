@@ -238,3 +238,42 @@ class ThreesLuckTest(unittest.TestCase):
         self.assertAlmostEqual(self.rate(3, on), self.rate(3, props.PropsParams()), places=2)   # 3 of 8 ~ his level
         self.assertEqual(self.rate(6, on, "reb"), self.rate(6, props.PropsParams(), "reb"))    # rebounds unaffected
         self.assertNotIn("luck_weight", props.PropsParams().as_dict())
+
+
+class OpponentTest(ThreesLuckTest):
+    """C20: rates scale with what tonight's opponent allows of the stat; unknown opponent = no change."""
+    def info(self, allowed, params):
+        packet = {**self.packet(3), "home_id": HOME, "away_id": AWAY, "allowed": allowed}
+        return props.predict_player(packet, HOME, "p", "pts", params)[1]
+
+    def test_soft_defence_raises_rate_unknown_leaves_it(self):
+        on, off = props.PropsParams(opponent_weight=0.5), props.PropsParams()
+        base = self.info({}, off)["rate_per_min"]
+        soft = self.info({AWAY: {"pts": 1.10, "games": 15}}, on)
+        self.assertAlmostEqual(soft["rate_per_min"], base * 1.05, places=3)
+        self.assertEqual(soft["opponent_allows"], 1.10)
+        own_side = self.info({HOME: {"pts": 1.10, "games": 15}}, on)        # his OWN team's defence: irrelevant
+        self.assertEqual(own_side["rate_per_min"], base)
+        self.assertIsNone(own_side["opponent_allows"])
+        self.assertNotIn("opponent_allows", self.info({}, off))
+        self.assertNotIn("opponent_weight", off.as_dict())
+
+
+class AllowedRatiosTest(unittest.TestCase):
+    def test_ratio_vs_league_and_missing_games_left_out(self):
+        from ninety.features.nba import allowed_ratios
+        history, by_game = [], {}
+        for i in range(6):
+            gid = f"g{i}"
+            history.append({"game_id": gid, "home_id": HOME, "away_id": AWAY})
+            def row(team, pts):
+                return {"team_id": team, "did_not_play": False, "minutes_seconds": 1800,
+                        "stats": {"pts": pts, "reb": 5, "ast": 5, "fg3m": 1}}
+            by_game[gid] = [row(HOME, 120), row(AWAY, 100 if i else None)]       # AWAY's first game: pts missing
+        out = allowed_ratios(history, by_game, (HOME, AWAY, "nba:team:LAL"))
+        self.assertEqual(out[AWAY]["games"], 6)                       # AWAY allowed HOME's 120 six times
+        self.assertAlmostEqual(out[AWAY]["pts"], 120 / ((6 * 120 + 5 * 100) / 11), places=3)
+        self.assertEqual(out[HOME]["games"], 5)                       # the game with missing points is left out
+        self.assertNotIn("nba:team:LAL", out)                         # no games: unknown, not 1.0
+        history = history[:4]
+        self.assertNotIn(HOME, allowed_ratios(history, by_game, (HOME,)))    # 3 complete games < 5

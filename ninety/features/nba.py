@@ -215,6 +215,52 @@ def prop_priors(history, by_game):
     return {stat: (t[0] / t[1] if t[1] else None) for stat, t in totals.items()}
 
 
+ALLOWED_GAMES = 15         # C20: what a team allows = its last N games known by the cutoff
+ALLOWED_MIN_GAMES = 5
+LEAGUE_ALLOWED_GAMES = 600
+
+
+def _allowed_per_game(history, by_game):
+    """-> [(defending team_id, {stat: what the other side's players produced})] in time order; a game where any
+    stat is missing for that side is left out (missing is not zero)."""
+    out = []
+    for g in history:
+        totals = {}
+        for r in by_game.get(g["game_id"], []):
+            if r["did_not_play"] or not r["minutes_seconds"]:
+                continue
+            side = totals.setdefault(r["team_id"], {s: 0.0 for s in PROP_STATS})
+            for stat in PROP_STATS:
+                v = _stat_value(r["stats"] or {}, stat)
+                if v is None or side.get(stat) is None:
+                    side[stat] = None
+                else:
+                    side[stat] += v
+        for attacker, defender in ((g["home_id"], g["away_id"]), (g["away_id"], g["home_id"])):
+            t = totals.get(attacker)
+            if t and all(v is not None for v in t.values()):
+                out.append((defender, t))
+    return out
+
+
+def allowed_ratios(history, by_game, team_ids):
+    """C20: {team_id: {stat: allowed per game over its last ALLOWED_GAMES / league average, "games": n}} for
+    teams with at least ALLOWED_MIN_GAMES known games (others left out = unknown, never 1.0 by default)."""
+    rows = _allowed_per_game(history[-LEAGUE_ALLOWED_GAMES:], by_game)
+    if not rows:
+        return {}
+    league = {stat: sum(t[stat] for _, t in rows) / len(rows) for stat in PROP_STATS}
+    out = {}
+    for team_id in team_ids:
+        own = [t for d, t in rows if d == team_id][-ALLOWED_GAMES:]
+        if len(own) < ALLOWED_MIN_GAMES:
+            continue
+        out[team_id] = {stat: round(sum(t[stat] for t in own) / len(own) / league[stat], 4)
+                        for stat in PROP_STATS if league[stat]}
+        out[team_id]["games"] = len(own)
+    return out
+
+
 def game_packet(store, game, cutoff, observations=None, log_rows=None, players=None):
     """-> the packet every model receives for `game` at `cutoff` (aware datetime).
     observations / log_rows / players: games, player_game_logs and players rows loaded once for a whole slate."""
@@ -257,6 +303,7 @@ def game_packet(store, game, cutoff, observations=None, log_rows=None, players=N
             packet["missing"].append(f"{side}: no current roster known (props use last team sheets)")
     packet["prop_priors"] = prop_priors(history, by_game)
     packet["player_long"] = player_long_rates(history, by_game, {p for t in packet["players"].values() for p in t})
+    packet["allowed"] = allowed_ratios(history, by_game, (game["home_id"], game["away_id"]))     # C20
     # C4: points lost to missing rotation players (past games from box scores, this game from Out/Doubtful)
     rosters = {}
     for pid, t in roster.items():

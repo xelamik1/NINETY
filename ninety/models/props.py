@@ -41,6 +41,7 @@ class PropsParams:
     role_minutes: bool = False      # C5c: with CONFIRMED starters, minutes come from his games in tonight's role
     new_starter_bump: float = 0.0   # C5c: minutes added for a confirmed starter with < ROLE_GAMES recent starts
     luck_weight: float = 0.0        # C19b: pts / fg3m / pra rates discount w x recent three-point luck vs his own 3P%
+    opponent_weight: float = 0.0    # C20: rate x (1 + w x (what tonight's opponent allows of the stat / league - 1))
 
     def as_dict(self):
         d = asdict(self)
@@ -56,6 +57,8 @@ class PropsParams:
             del d["new_starter_bump"]
         if not d["luck_weight"]:
             del d["luck_weight"]          # same for pre-C19b versions
+        if not d["opponent_weight"]:
+            del d["opponent_weight"]      # same for pre-C20 versions
         return d
 
     def version_id(self, league_id="NBA"):
@@ -129,6 +132,14 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
                    if r.get("fg3a") is not None and r["stats"].get("fg3m") is not None)
         total_stat = max(0.0, total_stat - params.luck_weight * LUCK_POINTS[stat] * luck)
     rate = (total_stat + prior * params.prior_minutes) / (total_min + params.prior_minutes)
+    opp_ratio = None
+    if params.opponent_weight:
+        # C20: a player scores more against a team that allows a lot of that stat (pace + defence); the
+        # opponent's allowed level is unknown (< 5 games) -> no adjustment, and the info says so
+        opponent = {packet.get("home_id"): packet.get("away_id"), packet.get("away_id"): packet.get("home_id")}.get(team_id)
+        opp_ratio = ((packet.get("allowed") or {}).get(opponent) or {}).get(stat)
+        if opp_ratio is not None:
+            rate *= max(0.0, 1 + params.opponent_weight * (opp_ratio - 1))
     # minutes bins: normal(mean, sd) cut to [0, 48 + overtime], weights per bin
     bins, weights = [], []
     m = params.minutes_bin / 2
@@ -153,6 +164,8 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
             "status": status or "not listed"}
     if params.role_minutes:
         info["minutes_basis"] = basis      # only role versions: older versions keep identical inputs (no re-freeze)
+    if params.opponent_weight:
+        info["opponent_allows"] = opp_ratio      # None = unknown, no adjustment
     return dist, info
 
 

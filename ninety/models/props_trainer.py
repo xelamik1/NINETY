@@ -23,6 +23,7 @@ GRID = {"prior_minutes": (50.0, 150.0, 400.0), "min_minutes_sd": (3.0, 5.0),
 EPS = 1e-9
 ROLE_GRID = ((False, 0.0), (True, 6.0), (True, 8.0), (True, 10.0), (True, 12.0))   # C5c: (role_minutes, new_starter_bump)
 LUCK_GRID = (0.0, 0.5, 0.75, 1.0)                                                   # C19b: luck_weight
+OPPONENT_GRID = (0.0, 0.25, 0.5, 0.75, 1.0)                                         # C20: opponent_weight
 
 
 def candidates():
@@ -34,7 +35,7 @@ def candidates():
 def cases(games, by_game, labels, sample_every=SAMPLE_EVERY):
     """-> list of (label, packet stub, team_id, player_id, {stat: actual}) for sampled games.
     Built once; independent of the settings being compared."""
-    from ..features.nba import _stat_value, player_histories, player_long_rates, prop_priors
+    from ..features.nba import _stat_value, allowed_ratios, player_histories, player_long_rates, prop_priors
     out, dev_seen = [], 0
     for i, g in enumerate(games):
         label = labels[g["game_id"]]
@@ -48,11 +49,13 @@ def cases(games, by_game, labels, sample_every=SAMPLE_EVERY):
         if label != "locked":       # choosing must not even SEE locked results as inputs (e.g. last season's locked block)
             earlier = [e for e in earlier if labels[e["game_id"]] != "locked"]
         priors = prop_priors(earlier, by_game)
+        allowed = allowed_ratios(earlier, by_game, (g["home_id"], g["away_id"]))
         for team_id in (g["home_id"], g["away_id"]):
             players, team_games = player_histories(earlier, by_game, team_id)
             starters = sorted(r["player_id"] for r in by_game.get(g["game_id"], []) if r["team_id"] == team_id and r.get("starter"))
             confirmed = {team_id: {"starters": starters, "starters_kind": "confirmed", "injuries": []}} if len(starters) == 5 else {}
-            packet = {"availability": confirmed, "players": {team_id: players}, "team_recent_games": {team_id: team_games},
+            packet = {"home_id": g["home_id"], "away_id": g["away_id"], "allowed": allowed,
+                      "availability": confirmed, "players": {team_id: players}, "team_recent_games": {team_id: team_games},
                       "prop_priors": priors, "player_long": player_long_rates(earlier, by_game, set(players))}
             for r in by_game.get(g["game_id"], []):
                 if r["team_id"] != team_id or r["did_not_play"] or not r["minutes_seconds"] or r["player_id"] not in players:
@@ -103,7 +106,7 @@ def train(games, by_game, grid=None, compare=None):
             "trained_through": max(g["scheduled_at"] for g in games if labels[g["game_id"]].startswith("dev:"))}
 
 
-def run_training(store, run, league_id="NBA", roles=False, luck=False):
+def run_training(store, run, league_id="NBA", roles=False, luck=False, opponent=False):
     """roles=True (C5c): keep the champion's settings, search only the role-aware minutes settings."""
     from ..features.nba import _logs_by_game
     from .boxsums import league_log_rows
@@ -114,11 +117,12 @@ def run_training(store, run, league_id="NBA", roles=False, luck=False):
     run.count("games", len(games))
     current = store.select("model_versions", {"league_id": league_id, "kind": "props_baseline", "status": "champion"}, limit=1)
     compare = PropsParams(**{k: v for k, v in current[0]["params"].items() if k in PropsParams.__dataclass_fields__}) if current else None
-    if roles or luck:
+    if roles or luck or opponent:
         from dataclasses import replace
         base = compare or PropsParams()
         grid = ([replace(base, role_minutes=r, new_starter_bump=b) for r, b in ROLE_GRID] if roles
-                else [replace(base, luck_weight=w) for w in LUCK_GRID])
+                else [replace(base, luck_weight=w) for w in LUCK_GRID] if luck
+                else [replace(base, opponent_weight=w) for w in OPPONENT_GRID])
         report = train(games, by_game, grid=grid, compare=compare)
     else:
         report = train(games, by_game, compare=compare)
