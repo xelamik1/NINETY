@@ -277,3 +277,25 @@ class AllowedRatiosTest(unittest.TestCase):
         self.assertNotIn("nba:team:LAL", out)                         # no games: unknown, not 1.0
         history = history[:4]
         self.assertNotIn(HOME, allowed_ratios(history, by_game, (HOME,)))    # 3 complete games < 5
+
+
+class BlowoutTest(ThreesLuckTest):
+    """C23: a big expected margin trims a 30-minute player's minutes and adds to a bench player's."""
+    def minutes(self, margin, params, played=30.0):
+        packet = self.packet(3)
+        for r in packet["players"][HOME]["p"]:
+            r["minutes"] = played
+        packet["expected_margin"] = margin
+        return props.predict_player(packet, HOME, "p", "pts", params)[1]
+
+    def test_regular_loses_bench_gains_close_game_unchanged(self):
+        on, off = props.PropsParams(blowout_weight=0.1), props.PropsParams()
+        self.assertAlmostEqual(self.minutes(-14.2, on)["minutes_mean"], 30.0 - 0.1 * 10 * 0.6, places=2)   # away side too
+        self.assertAlmostEqual(self.minutes(14.0, on, played=14.0)["minutes_mean"], 14.0 + 0.1 * 10 * 1.0, places=2)
+        self.assertEqual(self.minutes(3.6, on)["minutes_mean"], self.minutes(3.6, off)["minutes_mean"])   # within 4
+        self.assertEqual(self.minutes(-14.2, on)["expected_margin"], 14)
+        unknown = self.minutes(None, on)
+        self.assertEqual(unknown["minutes_mean"], 30.0)
+        self.assertIsNone(unknown["expected_margin"])
+        self.assertNotIn("expected_margin", self.minutes(14.0, off))
+        self.assertNotIn("blowout_weight", off.as_dict())

@@ -217,6 +217,7 @@ def forecast_game(store, game, now, run_id, observations=None, log_rows=None, co
         over, under, push = grid.team_total(side, line)
         add(totals_choice, "published", horizon, "team_total", f"{team_id}|over", float(line), over, push, summary)
         add(totals_choice, "published", horizon, "team_total", f"{team_id}|under", float(line), under, push, summary)
+    packet["expected_margin"] = dist.home_mean - dist.away_mean      # C23: props minutes in lopsided games
     rows.extend(prop_rows(store, game, packet, horizon, now, run_id))
     return rows
 

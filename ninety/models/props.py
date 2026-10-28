@@ -27,6 +27,7 @@ LONG_MIN_MINUTES = 300          # C5b: long-run minutes needed before a player's
 ROLE_GAMES = 2                  # C5c: recent games in tonight's role needed to use that role's minutes
 LUCK_POINTS = {"pts": 3, "pra": 3, "fg3m": 1}   # C19b: what one three made above expectation adds to the stat
 LEAGUE_3P, THREES_PRIOR = 0.36, 50              # his 3P% = (made + 0.36 x 50) / (attempts + 50)
+BLOWOUT_FREE, BLOWOUT_PIVOT = 4.0, 24.0         # C23: margins up to 4 points change nothing; 24 min = no shift
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class PropsParams:
     new_starter_bump: float = 0.0   # C5c: minutes added for a confirmed starter with < ROLE_GAMES recent starts
     luck_weight: float = 0.0        # C19b: pts / fg3m / pra rates discount w x recent three-point luck vs his own 3P%
     opponent_weight: float = 0.0    # C20: rate x (1 + w x (what tonight's opponent allows of the stat / league - 1))
+    blowout_weight: float = 0.0     # C23: lopsided games: regulars sit late, bench plays more (see BLOWOUT_FREE)
 
     def as_dict(self):
         d = asdict(self)
@@ -59,6 +61,8 @@ class PropsParams:
             del d["luck_weight"]          # same for pre-C19b versions
         if not d["opponent_weight"]:
             del d["opponent_weight"]      # same for pre-C20 versions
+        if not d["blowout_weight"]:
+            del d["blowout_weight"]       # same for pre-C23 versions
         return d
 
     def version_id(self, league_id="NBA"):
@@ -123,6 +127,12 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
                 minutes = same
         elif role == "starter":
             mean_min, basis = min(48.0, mean_min + params.new_starter_bump), "new starter"
+    margin = packet.get("expected_margin")
+    if params.blowout_weight and margin is not None:
+        # C23: the bigger the expected margin, the earlier the garbage time: players above 24 minutes lose some,
+        # players below gain some (whole points only, so tiny model moves don't re-freeze every prop)
+        excess = max(0.0, round(abs(margin)) - BLOWOUT_FREE)
+        mean_min = min(48.0, max(0.0, mean_min - params.blowout_weight * excess * (mean_min - BLOWOUT_PIVOT) / 10))
     sd_min = max(params.min_minutes_sd, (sum((m - mean_min) ** 2 for m in minutes) / max(1, len(minutes) - 1)) ** 0.5)
     total_stat, total_min = sum(r["stats"][stat] for r in played), sum(r["minutes"] for r in played)
     if params.luck_weight and stat in LUCK_POINTS:
@@ -166,6 +176,8 @@ def predict_player(packet, team_id, player_id, stat, params=PropsParams(), versi
         info["minutes_basis"] = basis      # only role versions: older versions keep identical inputs (no re-freeze)
     if params.opponent_weight:
         info["opponent_allows"] = opp_ratio      # None = unknown, no adjustment
+    if params.blowout_weight:
+        info["expected_margin"] = None if margin is None else round(abs(margin))
     return dist, info
 
 
