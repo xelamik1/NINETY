@@ -65,8 +65,9 @@ def review_fields(store, run, settings, forecast, result, review, game, client=N
         if client is None:
             from ..settings import Settings
             client = AIClient(settings or Settings(), store, run)
+        # A10: low priority - the grade and error class (code) always exist; the AI's words are extra
         result_ai = client.complete_json(assemble.messages(assembled), role="reviewer", max_tokens=MAX_TOKENS,
-                                         prompt_hash=assembled["prompt_hash"])
+                                         prompt_hash=assembled["prompt_hash"], priority="low")
         errors = validate("reviewer", result_ai.content, metrics, [_name(game["home_id"]), _name(game["away_id"])])
         if errors:
             run.count("ai_reviews_rejected", 1)

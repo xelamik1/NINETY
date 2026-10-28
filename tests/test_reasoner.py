@@ -13,7 +13,7 @@ class FakeAI:
     def __init__(self, invent=False, hype=False, audit="clean"):
         self.invent, self.hype, self.audit, self.calls, self.audits = invent, hype, audit, 0, 0
 
-    def complete_json(self, messages, role, max_tokens=800, prompt_hash=None, temperature=0.2):
+    def complete_json(self, messages, role, max_tokens=800, prompt_hash=None, temperature=0.2, priority="normal"):
         import json
         data = json.loads(messages[1]["content"].split("\n", 1)[1])
         if role == "auditor":
@@ -152,6 +152,25 @@ class ReasonerTest(unittest.TestCase):
             self.assertEqual(r["reasoning_json"]["audit"]["source"], "rejected")
             self.assertIn("quote not found in the explanation", r["reasoning_json"]["audit"]["errors"])
         self.assertEqual(run.counts["audits_rejected"], 3)
+
+    def test_priority_first_and_near_tip_normal_else_low(self):
+        from ninety.run import reason
+
+        class Rows:
+            def __init__(self, rows):
+                self.rows = rows
+
+            def select(self, table, where, limit=100):
+                return [r for r in self.rows if all(r.get(k) == v for k, v in where.items())]
+
+        row = {"game_id": "g1", "market_type": "total", "horizon": "pregame_early"}
+        ai_row = {"game_id": "g1", "market_type": "total", "reasoning_json": {"source": "ai"}}
+        template_row = {**ai_row, "reasoning_json": {"source": "template"}}
+        self.assertEqual(reason.priority_for(Rows([]), row, "g1"), "normal")                # first explanation
+        self.assertEqual(reason.priority_for(Rows([template_row]), row, "g1"), "normal")    # never had an AI one yet
+        self.assertEqual(reason.priority_for(Rows([ai_row]), row, "g1"), "low")              # mid-day re-explanation
+        self.assertEqual(reason.priority_for(Rows([ai_row]), dict(row, horizon="pregame_t15"), "g1"), "normal")
+        self.assertEqual(reason.priority_for(Rows([ai_row]), dict(row, market_type="spread"), "g1"), "normal")
 
     def test_rerun_does_not_call_ai_again(self):
         ai = FakeAI()

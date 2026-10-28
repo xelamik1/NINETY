@@ -16,6 +16,7 @@ Network: own HTTPS call to the provider (not the public-data allowlist), 30 s ti
 one retry only for network errors / 429 / 5xx. The key goes in a header only and is
 removed from every error message.
 """
+import calendar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -70,6 +71,11 @@ def _urllib_transport(url, headers, body, timeout):
 
 def month_spend(store, now=None):
     """Dollars used this calendar month (UTC). A reservation without a final row counts in full."""
+    return sum(cost for _, cost in _month_calls(store, now))
+
+
+def _month_calls(store, now=None):
+    """-> [(created, dollars)] per call this calendar month (UTC)."""
     now = now or datetime.now(timezone.utc)
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     groups = {}
@@ -79,9 +85,23 @@ def month_spend(store, now=None):
         if created < start:
             continue
         base = row["call_id"].split("#")[0]
-        g = groups.setdefault(base, {})
+        g = groups.setdefault(base, {"created": created})
+        g["created"] = min(g["created"], created)
         g["final" if row["status"] != "reserved" else "reserved"] = float(row["cost_usd"] or 0)
-    return sum(g.get("final", g.get("reserved", 0.0)) for g in groups.values())
+    return [(g["created"], g.get("final", g.get("reserved", 0.0))) for g in groups.values()]
+
+
+def daily_allowance(store, cap, now=None):
+    """A10 pacing: -> (today's share of what is left of the month's cap, spent today so far).
+    Share = (cap - spent before today) / days left in the month including today, so a quiet day
+    leaves more for later days and the cap is never used up by the 27th."""
+    now = now or datetime.now(timezone.utc)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    calls = _month_calls(store, now)
+    before = sum(c for t, c in calls if t < today)
+    spent_today = sum(c for t, c in calls if t >= today)
+    days_left = calendar.monthrange(now.year, now.month)[1] - now.day + 1
+    return max(0.0, cap - before) / days_left, spent_today
 
 
 def worst_case_cost(model, messages, max_tokens):
@@ -115,8 +135,10 @@ class AIClient:
                                        "prompt_hash": prompt_hash, "tokens_in": tokens_in, "tokens_out": tokens_out,
                                        "cost_usd": round(cost, 8), "status": status, "latency_ms": latency_ms})
 
-    def complete_json(self, messages, role, max_tokens=800, prompt_hash=None, temperature=0.2):
-        """Send chat messages, get back a JSON object. Raises AIError / BudgetExceeded."""
+    def complete_json(self, messages, role, max_tokens=800, prompt_hash=None, temperature=0.2, priority="normal"):
+        """Send chat messages, get back a JSON object. Raises AIError / BudgetExceeded.
+        priority="low" (A10): refused once today's spend + this call would pass today's share of the cap,
+        so the calls that matter most (first and near-tip explanations, reviews) keep budget all month."""
         if self.env.get("NINETY_AI_OFF") == "1":
             raise AIError("AI is switched off (NINETY_AI_OFF=1)")
         cap = float(self.settings.ai_monthly_cap_usd or 0)
@@ -131,6 +153,11 @@ class AIClient:
         if spent + reserve > cap:
             raise BudgetExceeded(f"monthly AI cap ${cap:.2f} would be passed (spent ${spent:.4f}, "
                                  f"this call up to ${reserve:.4f}); call refused")
+        if priority == "low":
+            share, today = daily_allowance(self.store, cap)
+            if today + reserve > share:
+                raise BudgetExceeded(f"paced: today's AI share ${share:.4f} is used (${today:.4f}); "
+                                     "low-priority call skipped to keep budget for the rest of the month")
         call_id = "ai:" + uuid.uuid4().hex
         self._log(call_id, "reserved", reserve, role, prompt_hash)
         body = json.dumps({"model": self.model, "messages": messages, "max_tokens": max_tokens,

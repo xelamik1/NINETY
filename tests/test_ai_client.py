@@ -81,6 +81,30 @@ class ClientTest(unittest.TestCase):
         with self.assertRaises(ai.BudgetExceeded):
             self.client(cap=0.5).complete_json(MESSAGES, role="x")
 
+    def spent(self, call_id, dollars, created):
+        self.store.insert("ai_calls", {"call_id": call_id + "#final", "provider": "deepseek", "model": "deepseek-chat",
+                                       "cost_usd": dollars, "status": "ok", "created_at": created.isoformat()})
+
+    def test_daily_allowance_spreads_what_is_left(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 10, 28, 15, 0, tzinfo=timezone.utc)                  # 4 days left incl. today
+        self.spent("ai:a", 3.0, datetime(2026, 10, 5, tzinfo=timezone.utc))
+        self.spent("ai:b", 0.25, datetime(2026, 10, 28, 9, tzinfo=timezone.utc))
+        self.spent("ai:old", 9.0, datetime(2026, 9, 30, tzinfo=timezone.utc))      # last month: ignored
+        share, today = ai.daily_allowance(self.store, 5.0, now)
+        self.assertAlmostEqual(share, 2.0 / 4)
+        self.assertAlmostEqual(today, 0.25)
+
+    def test_low_priority_paced_normal_not(self):
+        from datetime import datetime, timezone
+        self.spent("ai:today", 4.0, datetime.now(timezone.utc))      # most of the cap used today already
+        t = FakeTransport(reply({"ok": True}), reply({"ok": True}))
+        with self.assertRaisesRegex(ai.BudgetExceeded, "paced"):
+            self.client(transport=t).complete_json(MESSAGES, role="x", max_tokens=30, priority="low")
+        self.assertEqual(t.calls, [])                                # nothing sent
+        self.client(transport=t).complete_json(MESSAGES, role="x", max_tokens=30)   # normal still allowed
+        self.assertEqual(len(t.calls), 1)
+
     def test_retry_once_on_server_error_only(self):
         t = FakeTransport((503, b""), reply({"ok": True}))
         self.client(transport=t).complete_json(MESSAGES, role="x")
