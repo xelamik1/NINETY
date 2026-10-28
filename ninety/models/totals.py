@@ -21,6 +21,7 @@ from datetime import datetime
 import hashlib
 import json
 import math
+from ..eastern import to_eastern
 
 START_RATE = 113.0     # points per 100 possessions, roughly the recent NBA level
 START_PACE = 99.0      # possessions per team per game
@@ -43,6 +44,8 @@ class TotalsParams:
                                 # (luck = 3 x (threes made - attempts x LEAGUE_3P)); 0 = raw points
     early_boost: float = 0.0    # C18: learn team strength faster while a team's season is young: rate_lr x
     early_games: int = 20       # (1 + boost x (1 - games played this season / early_games)), fading to x1
+    b2b_edge: float = 0.0       # C21: points of MARGIN a team loses on the 2nd night of a back-to-back (split
+                                # +/- between the sides, so the expected total is unchanged); 0 = ignore rest
 
     def as_dict(self):
         d = asdict(self)
@@ -50,6 +53,8 @@ class TotalsParams:
             del d["luck_weight"]                       # keeps pre-C19 version ids unchanged
         if not d["early_boost"]:
             del d["early_boost"], d["early_games"]     # keeps pre-C18 version ids (and frozen forecasts) unchanged
+        if not d["b2b_edge"]:
+            del d["b2b_edge"]                          # same for pre-C21 versions
         return d
 
     def version_id(self, league_id="NBA"):
@@ -78,7 +83,7 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
     absences = absences or {}
     season_changes = season_changes or {}
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
-    off, deff, pace, season_of, played = {}, {}, {}, {}, {}
+    off, deff, pace, season_of, played, last_day = {}, {}, {}, {}, {}, {}
     league_rate, league_pace = START_RATE, START_PACE
     out = []
     for g in ordered:
@@ -106,6 +111,15 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
             lost_a = (absences.get((g["game_id"], a)) or {}).get("points_lost") or 0.0
             rate_h -= 100 * params.injury_weight * lost_h / max(poss, 1.0)
             rate_a -= 100 * params.injury_weight * lost_a / max(poss, 1.0)
+        if params.b2b_edge:
+            # C21: the second night of a back-to-back (US Eastern calendar days) costs margin, not total; the
+            # ratings then learn from this adjusted expectation, so a tired night doesn't drag them down
+            day = to_eastern(_instant(g["scheduled_at"])).date()
+            tired = {t: last_day.get(t) is not None and (day - last_day[t]).days == 1 for t in (h, a)}
+            shift = 100 * params.b2b_edge / 2 * (int(tired[a]) - int(tired[h])) / max(poss, 1.0)
+            rate_h += shift
+            rate_a -= shift
+            last_day[h] = last_day[a] = day
         exp_h, exp_a = poss * rate_h / 100, poss * rate_a / 100
         box_h, box_a = boxes.get((g["game_id"], h)), boxes.get((g["game_id"], a))
         with_box = box_h is not None and box_a is not None

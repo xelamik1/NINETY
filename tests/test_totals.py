@@ -109,6 +109,24 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(totals.replay(games, no_threes, TotalsParams(luck_weight=0.75)), totals.replay(games, no_threes))
         self.assertNotIn("luck_weight", TotalsParams().as_dict())
 
+    def test_back_to_back_costs_margin_not_total(self):
+        # C21: the 2nd night of a back-to-back moves the margin toward the rested side; totals unchanged
+        first = {"game_id": "b1", "season": "2025-26", "scheduled_at": "2025-11-01T23:30:00+00:00",
+                 "home_id": "nba:team:ATL", "away_id": "nba:team:BOS", "home_score": 110, "away_score": 105}
+        second = {**first, "game_id": "b2", "scheduled_at": "2025-11-02T23:30:00+00:00", "away_id": "nba:team:CHI"}
+        late = {**first, "game_id": "b3", "scheduled_at": "2025-11-03T03:30:00+00:00",     # 10:30 PM ET on Nov 2
+                "home_id": "nba:team:DEN", "away_id": "nba:team:BOS"}
+        games = [first, second, late]
+        boxes = boxes_for(games)
+        plain = {r["game_id"]: r for r in totals.replay(games, boxes)}
+        tired = {r["game_id"]: r for r in totals.replay(games, boxes, TotalsParams(b2b_edge=3.0))}
+        self.assertAlmostEqual(tired["b1"]["exp_margin"], plain["b1"]["exp_margin"], places=9)     # nobody tired
+        self.assertAlmostEqual(tired["b2"]["exp_margin"], plain["b2"]["exp_margin"] - 3.0, places=6)   # ATL at home, tired
+        self.assertAlmostEqual(tired["b3"]["exp_margin"], plain["b3"]["exp_margin"] + 3.0, places=1)   # BOS away, tired
+        for gid in plain:
+            self.assertAlmostEqual(tired[gid]["exp_total"], plain[gid]["exp_total"], places=6)
+        self.assertNotIn("b2b_edge", TotalsParams().as_dict())
+
     def test_high_scoring_team_rises(self):
         games = synthetic_games()[:60]
         for g in games:
