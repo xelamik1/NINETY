@@ -1,5 +1,4 @@
 """One shared gate; value never promotes an unvalidated model."""
-from datetime import datetime, timezone
 from .contracts import closed, require, number, utc
 
 

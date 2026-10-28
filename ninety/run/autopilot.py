@@ -48,15 +48,26 @@ class Lock:
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        if self.path.exists():
+        for _ in range(2):
             try:
-                started = datetime.fromisoformat(self.path.read_text(encoding="utf-8").strip())
-            except ValueError:
-                started = self.now - LOCK_STALE - timedelta(seconds=1)
-            if self.now - started < LOCK_STALE:
-                return self
-        self.path.write_text(self.now.isoformat(), encoding="utf-8")
-        self.held = True
+                # create-only: of two ticks starting at the same instant exactly one gets the lock
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    started = datetime.fromisoformat(self.path.read_text(encoding="utf-8").strip())
+                except (OSError, ValueError):
+                    started = self.now - LOCK_STALE - timedelta(seconds=1)
+                if self.now - started < LOCK_STALE:
+                    return self
+                try:
+                    self.path.unlink()              # stale (a crashed run): remove and try once more
+                except FileNotFoundError:
+                    pass
+                continue
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(self.now.isoformat())
+            self.held = True
+            return self
         return self
 
     def __exit__(self, *exc):

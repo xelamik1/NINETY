@@ -2,12 +2,11 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import sqlite3
 import sys
 from .contracts import ContractError, require, closed
 from .ledger import Ledger
-from .service import publish, publish_board, settle, run_one
+from .service import publish, settle, run_one
 from .examples import fixture, final_result
 from .settings import Settings
 from .collection import collect, slate, provider_status

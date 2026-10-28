@@ -165,3 +165,26 @@ class BlendRowGradingTest(unittest.TestCase):
              "distribution": {"model_p_home": 0.51, "market_p_home": 0.585, "weight_model": 0.5}}
         row = settle.review_row(f, result, game, {}, False)
         self.assertEqual((row["outcome"], row["metrics"]["z"]), ("win", None))
+
+
+class GradingEdgesTest(unittest.TestCase):
+    """Audit 2026-10-28: corners landing on a whole-number line; players missing from a complete box score."""
+    GAME = {"home_id": "H", "away_id": "A"}
+
+    def test_corners_on_the_line_is_a_push(self):
+        f = {"market_type": "corners_total", "selection": "over", "line": 10.0, "probability": 0.5,
+             "push_probability": 0.1}
+        result = {"status": "final", "home_score": 1, "away_score": 0, "details": {"corners_total": 10}}
+        self.assertEqual(settle.grade(f, result, self.GAME), ("push", 0.1))
+        self.assertEqual(settle.grade(dict(f, line=9.5), result, self.GAME), ("win", 0.5))
+
+    def test_player_missing_from_full_box_score_is_void(self):
+        line = lambda pid, team: {"player_id": pid, "team_id": team, "did_not_play": False,
+                                  "minutes_seconds": 1200, "stats": {"pts": 10}}
+        f = {"market_type": "player_points", "player_id": "p9", "inputs": {"team_id": "H"}}
+        partial = {f"p{i}": line(f"p{i}", "H") for i in range(3)}
+        full = {f"p{i}": line(f"p{i}", "H") for i in range(settle.FULL_BOX)}
+        self.assertEqual(settle.prop_value(partial, f), "unresolved")     # box score not in yet: wait
+        self.assertEqual(settle.prop_value(full, f), "dnp")               # inactive: the prop voids
+        self.assertEqual(settle.prop_value({**full, "p9": line("p9", "H")}, f), 10)
+        self.assertEqual(settle.prop_value(full, {**f, "inputs": {}}), "unresolved")   # team unknown: never guess

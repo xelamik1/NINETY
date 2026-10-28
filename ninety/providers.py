@@ -5,7 +5,7 @@ import math
 import socket
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, HTTPRedirectHandler, build_opener
+from urllib.request import Request, HTTPRedirectHandler
 from .contracts import require, utc
 from .http_transport import fetch_public_bytes
 

@@ -1,6 +1,6 @@
 """Read-only views for the app. Everything comes from the store; nothing is computed here
 except picking the newest rows and sorting. Probabilities are the frozen model numbers."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from ..eastern import to_eastern
 from ..run import value
 from ..store.cache import cached_rows
