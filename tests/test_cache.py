@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest import mock
 from ninety.store import cache
 from ninety.store.base import StoreError
 from ninety.store.local import LocalStore
