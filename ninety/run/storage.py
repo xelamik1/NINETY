@@ -6,14 +6,11 @@ oldest check in the last 7 days and now, per day. The Supabase free plan stops a
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+from ..times import instant as _instant
 
 LIMIT_BYTES = 500 * 1024 * 1024
 WARN_AT = 0.8
 HISTORY = Path("runtime/storage-history.json")
-
-
-def _instant(text):
-    return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 def check(store, now=None, history_path=HISTORY):

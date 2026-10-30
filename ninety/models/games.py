@@ -4,14 +4,10 @@
 observation of each game, and only real results (final, both scores present,
 regular season or playoffs; preseason is excluded because teams rest starters).
 """
-from datetime import datetime
 from ..store.cache import cached_rows
+from ..times import instant as _instant
 
 COUNTED_PHASES = ("regular", "postseason")
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def latest_observations(store, league_id="NBA"):

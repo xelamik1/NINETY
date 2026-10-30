@@ -4,19 +4,16 @@ history: finished matches of ALL six competitions whose result was known by the 
 (kickoff + 3 hours <= cutoff), latest observation made at or before the cutoff, with a known
 90-minute score. One shared history is what lets Champions League matches link the leagues.
 """
-from datetime import datetime, timedelta
+from datetime import timedelta
 from ..models.soccer import regulation
 from ..store.cache import cached_rows
+from ..times import instant as _instant
 
 COMPETITIONS = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL",
                 # history-only leagues: rate Champions League clubs from other countries (P10.10)
                 "SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN")
 RESULT_KNOWN_AFTER = timedelta(hours=3)
 FEW_MATCHES = 10      # below this a club's rating is mostly the starting guess
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def all_observations(store):

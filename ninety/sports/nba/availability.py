@@ -24,6 +24,7 @@ import json
 import re
 from ... import details, providers
 from . import teams
+from ...times import instant as _instant
 
 INJURIES_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries"
 SOURCE = "espn_unofficial"
@@ -187,10 +188,6 @@ def snapshot_rows(store, team_id, cutoff, source=None):
                                                      **({"source": source} if source else {})}, limit=300)
             if r["player_id"]]
     return marker["observed_at"], content_at, rows
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def unchanged_only(store, rows, observed_at):

@@ -19,14 +19,11 @@ from ... import providers
 from ...eastern import to_eastern
 from . import teams
 from ..prices import store_changed
+from ...times import instant as _instant
 
 BASE = "https://gateway.polymarket.us/v1/"
 MAX_START_GAP = timedelta(hours=3)
 DEPTH_LEVELS = 5
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def slug_for(game):

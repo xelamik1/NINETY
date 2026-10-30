@@ -14,11 +14,11 @@ The score grid treats home and away goals as independent Poisson counts (no low-
 correction yet) and gives 1X2, totals, both-teams-to-score and spreads from the same numbers.
 """
 from dataclasses import asdict, dataclass
-from datetime import datetime
 import hashlib
 import json
 import math
 from .outputs import ScoreDistribution
+from ..times import instant as _instant
 
 START_BASE = math.log(1.35)        # ~1.35 goals per team per match before any data
 # League strength (log goals): only matters when clubs from DIFFERENT leagues meet (Champions League).
@@ -71,10 +71,6 @@ def regulation(game):
     if not raw.get("extra_time") and game.get("home_score") is not None and game.get("away_score") is not None:
         return int(game["home_score"]), int(game["away_score"])
     return None
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 GOALS_PER_SOT = 0.329        # measured: 13,000+ team-matches, 6 competitions 2024-26

@@ -15,10 +15,10 @@ numbers, the input order doesn't matter, and each game's probability is recorded
 before that game updates anything (no future information).
 """
 from dataclasses import asdict, dataclass
-from datetime import datetime
 import hashlib
 import json
 from ..eastern import to_eastern
+from ..times import instant as _instant
 
 START = 1500.0
 
@@ -48,10 +48,6 @@ def win_probability(diff):
 def mov_multiplier(margin, winner_diff):
     """margin = winning margin (>0); winner_diff = winner's adjusted rating minus loser's."""
     return ((abs(margin) + 3) ** 0.8) / (7.5 + 0.006 * winner_diff)
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def _game_day(game):

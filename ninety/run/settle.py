@@ -29,16 +29,13 @@ import json
 import math
 from ..sports.nba import boxscore, slate
 from ..store.base import StoreError
+from ..times import instant as _instant
 
 REVIEWER = "rules-v1"
 VOID = {"postponed", "cancelled"}
 CRITICAL_MISSING = ("starters unknown", "no injury snapshot", "no finished games")
 Z_LIMIT = 2.0
 SURPRISE = 0.10
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def _hash(value):

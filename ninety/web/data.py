@@ -4,12 +4,9 @@ from datetime import datetime, timezone
 from ..eastern import to_eastern
 from ..run import value
 from ..store.cache import cached_rows
+from ..times import instant as _instant
 
 TEAM_MARKETS = ("moneyline", "total", "spread", "1x2", "btts")
-
-
-def _instant(v):
-    return datetime.fromisoformat(v.replace("Z", "+00:00"))
 
 
 def _eastern_day(game):

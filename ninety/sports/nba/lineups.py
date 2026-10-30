@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 from ... import details, providers
 from . import availability, slate, teams
+from ...times import instant as _instant
 
 WATCH_FROM = timedelta(minutes=90)
 DEFAULT_CUTOFF = timedelta(minutes=10)
@@ -26,10 +27,6 @@ CONFIRMED = "starting"
 PROJECTED = "projected_starting"
 PROJECTION_SOURCE = "ninety_projection"
 OUT_STATUSES = ("out", "doubtful")
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def _tip(game):

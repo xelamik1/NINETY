@@ -17,11 +17,11 @@ Like Elo, replay() is pure and each game's expectation is recorded before that g
 is used, so nothing from the future leaks in.
 """
 from dataclasses import asdict, dataclass
-from datetime import datetime
 import hashlib
 import json
 import math
 from ..eastern import to_eastern
+from ..times import instant as _instant
 
 START_RATE = 113.0     # points per 100 possessions, roughly the recent NBA level
 START_PACE = 99.0      # possessions per team per game
@@ -60,10 +60,6 @@ class TotalsParams:
     def version_id(self, league_id="NBA"):
         digest = hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:10]
         return f"totals-{league_id.lower()}-v1-{digest}"
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 LEAGUE_3P = 0.36                # NBA three-point percentage, 2024-26

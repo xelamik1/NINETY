@@ -23,16 +23,13 @@ import os
 from pathlib import Path
 from ..store.base import StoreError
 from ..store.schema import tables
+from ..times import instant_utc as _instant
 
 ROOT = Path("runtime/backups")
 VERSION = 1
 OVERLAP = timedelta(minutes=15)
 KEEP_SNAPSHOTS = 7
 PAGE = 1000
-
-
-def _instant(text):
-    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
 def _stamp(now):

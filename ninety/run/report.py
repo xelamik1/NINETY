@@ -13,12 +13,9 @@ from datetime import datetime, timedelta, timezone
 import math
 from ..ai.client import month_spend
 from . import value
+from ..times import instant as _instant
 
 EPS = 1e-6
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def _summary(pairs):

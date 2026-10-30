@@ -19,12 +19,9 @@ from ..models import metrics
 from ..models.joint import grid_from
 from ..models.outputs import ScoreDistribution
 from ..store.cache import cached_rows
+from ..times import instant as _instant
 
 EPS = 1e-6
-
-
-def _instant(text):
-    return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 def _ll(p):
