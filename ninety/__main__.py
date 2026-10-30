@@ -61,6 +61,27 @@ def recent_runs(ctx, args):
     return "\n".join(lines)
 
 
+@command("market-history", "Judge a totals-model version against Kalshi's own past prices (a whole season in minutes).",
+         [(("--fetch",), {"action": "store_true", "help": "first download Kalshi prices for finished games not yet saved (slow, resumable)"}),
+          (("--limit",), {"type": int, "default": None, "help": "with --fetch: at most this many games this run"}),
+          (("--version",), {"default": None, "help": "totals model version id (default: the champion)"})])
+def market_history_command(ctx, args):
+    from .models.games import finished_games
+    from .run import market_history
+    from .sports.nba import kalshi_history
+    if args.limit is not None and args.limit < 1:
+        raise ValueError("--limit must be at least 1")
+    if args.fetch:
+        got = kalshi_history.update(finished_games(ctx.store, "NBA"), limit=args.limit)
+        ctx.run.count("history_games_new", got["games_new"])
+        ctx.run.count("history_requests", got["requests"])
+    history = kalshi_history.load()
+    row = market_history.version_row(ctx.store, args.version)
+    report = market_history.judge(history, market_history.replay_version(ctx.store, row))
+    ctx.run.count("history_games", len(history["games"]))
+    return market_history.describe(row["version_id"], report)
+
+
 @command("scorecard", "Honest live judge: one forecast per game per market vs Kalshi's closing price.",
          [(("--league",), {"default": "NBA", "choices": ["NBA", "EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL"],
                            "help": "league"}),

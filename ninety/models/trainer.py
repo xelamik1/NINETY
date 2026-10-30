@@ -296,21 +296,23 @@ LUCK_WEIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)  # C19: searched around the champion 
 B2B_EDGES = (0.0, 1.0, 2.0, 3.0, 4.0)       # C21: margin points lost on a back-to-back (train --kind totals --b2b)
 
 
-def run_totals_training(store, run, league_id="NBA", early=False, luck=False, b2b=False):
-    """early=True (C18) / luck=True (C19) / b2b=True (C21): keep the champion's settings, search only that setting."""
-    from .boxsums import team_boxes
-    from .totals import TotalsParams
+def totals_inputs(store, league_id="NBA"):
+    """Everything the totals replay reads: (finished games, team boxes, absences, summer roster changes)."""
+    from .absences import absences as missing_players, season_changes as roster_changes
+    from .boxsums import league_log_rows, team_boxes
     from ..features.nba import _logs_by_game
-    from .absences import absences as missing_players
-    from .boxsums import league_log_rows
-    from .totals import TotalsParams as _TP
     games = finished_games(store, league_id)
     log_rows = league_log_rows(store, league_id)
     boxes = team_boxes(store, league_id, rows=log_rows)
     by_game = _logs_by_game(log_rows, datetime.max.replace(tzinfo=timezone.utc))
-    absences = missing_players(games, by_game)
-    from .absences import season_changes as roster_changes
-    changes = roster_changes(games, by_game)
+    return games, boxes, missing_players(games, by_game), roster_changes(games, by_game)
+
+
+def run_totals_training(store, run, league_id="NBA", early=False, luck=False, b2b=False):
+    """early=True (C18) / luck=True (C19) / b2b=True (C21): keep the champion's settings, search only that setting."""
+    from .totals import TotalsParams
+    from .totals import TotalsParams as _TP
+    games, boxes, absences, changes = totals_inputs(store, league_id)
     current = champion(store, "totals", league_id)
     compare = _TP(**{k: v for k, v in current["params"].items() if k in _TP.__dataclass_fields__}) if current else None
     run.count("games", len(games))
