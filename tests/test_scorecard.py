@@ -137,5 +137,48 @@ class MarketBlendTest(unittest.TestCase):
             self.assertAlmostEqual(detail["market_p_home"], 0.6, places=4)                # later price ignored
             self.assertAlmostEqual(p, 0.7, places=4)
             self.assertIsNotNone(store.get("model_versions", {"version_id": forecast.BLEND["version_id"]}))
+            p20, detail20 = forecast.market_blend(store, game, now, 0.8, forecast.BLEND20)  # C25: 20% model, 80% market
+            self.assertAlmostEqual(p20, 0.64, places=4)
+            self.assertEqual(detail20["weight_model"], 0.2)
+            self.assertEqual(store.get("model_versions", {"version_id": forecast.BLEND20["version_id"]})["params"],
+                             {"weight_model": 0.2})
         finally:
             store.close()
+
+    def test_weight_sweep_from_stored_mix(self):
+        items = [{"mix": (0.8, 0.6), "y": True}, {"mix": (0.3, 0.5), "y": False}, {"mix": (None, 0.5), "y": True}]
+        sweep = dict(scorecard.blend_sweep(items, weights=(0.0, 1.0)))
+        self.assertAlmostEqual(sweep[0.0], (-math.log(0.6) - math.log(0.5)) / 2, places=4)    # market only
+        self.assertAlmostEqual(sweep[1.0], (-math.log(0.8) - math.log(0.7)) / 2, places=4)    # model only
+        self.assertEqual(scorecard.blend_sweep([{"p": 0.5, "y": True}]), [])
+
+
+class ClosingLineValueTest(ScorecardTest):
+    """C25: did Kalshi's price move toward the model's FIRST pre-tip forecast?"""
+    def test_first_forecast_vs_price_then_and_close(self):
+        def snap(sid, inst, sel, bid, ask, at, mtype="moneyline", line=None):
+            return {"id": sid, "venue": "kalshi", "instrument": inst, "league_id": "NBA", "game_id": self.game["game_id"],
+                    "match_status": "matched", "market_type": mtype, "selection": sel, "player_id": None, "line": line,
+                    "yes_bid": bid, "yes_ask": ask, "no_bid": None, "no_ask": None, "observed_at": at.isoformat()}
+        # LAL price before the first forecast (TIP-8h, model 0.6): mid 0.51; then it closes at 0.665 (p1, TIP-20m)
+        self.store.insert("price_snapshots", [snap("e1", "p1", "nba:team:LAL", 0.50, 0.52, TIP - timedelta(hours=9)),
+                                              snap("e2", "p2", "nba:team:GSW", 0.48, 0.50, TIP - timedelta(hours=9))])
+        report = scorecard.closing_line_value(self.store, "NBA", days=7, now=TIP + timedelta(days=1))
+        ml = report["moneyline"]
+        self.assertEqual((ml["games"], ml["lines"]), (1, 1))                             # home side only, not GSW too
+        self.assertAlmostEqual(ml["clv"], 0.665 - 0.51, places=4)                        # moved TOWARD 0.6; in-game 0.90 ignored
+        self.assertEqual(ml["act"]["lines"], 1)                                          # 9 pts apart: would act
+        self.assertNotIn("total", report)                                                 # no total forecast stored
+        # model BELOW the price and the price rises: negative
+        self.store.insert("forecasts", [{**self.store.get("forecasts", {"forecast_id": "f1"}), "forecast_id": "f0",
+                                         "probability": 0.3, "inputs_hash": "h0",
+                                         "made_at": (TIP - timedelta(hours=8, minutes=30)).isoformat()}])
+        self.assertAlmostEqual(scorecard.clv_game(self.store, self.game)["moneyline"]["clv"], -(0.665 - 0.51), places=4)
+        text = scorecard.describe_clv("NBA", 7, report)
+        self.assertIn("closing-line check", text)
+        self.assertIn("+15.50 pts", text)
+
+    def test_no_price_before_the_forecast_is_skipped(self):
+        report = scorecard.closing_line_value(self.store, "NBA", days=7, now=TIP + timedelta(days=1))
+        self.assertEqual(report, {})                                                       # only closing prices exist
+        self.assertIn("no finished games", scorecard.describe_clv("NBA", 7, report))

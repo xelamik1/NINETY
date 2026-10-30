@@ -116,11 +116,15 @@ def score_nba_game(store, game):
             pm = mh / (mh + ma)
             market = _ll(pm if home_won else 1 - pm)
         out["moneyline"] = {"model": model, "market": market, "p": p, "y": home_won}
-        blend = {r["selection"]: r["probability"] for r in final_batch(store, game, "shadow_blend", all_rows)
-                 if r["market_type"] == "moneyline"}
-        if game["home_id"] in blend:                  # C13 shadow: 50/50 model + market at forecast time
-            pb = blend[game["home_id"]]
-            out["moneyline_blend"] = {"model": _ll(pb if home_won else 1 - pb), "market": market, "p": pb, "y": home_won}
+        # C13/C25 shadows: model + market at forecast time, 50/50 (moneyline_blend) and 20/80 (moneyline_blend20)
+        for name, version in (("moneyline_blend", "market-blend-nba-v1-w50"), ("moneyline_blend20", "market-blend-nba-v1-w20")):
+            mine = [r for r in all_rows if r["model_version"] == version]
+            blend = {r["selection"]: r for r in final_batch(store, game, "shadow_blend", mine) if r["market_type"] == "moneyline"}
+            if game["home_id"] in blend:
+                pb = blend[game["home_id"]]["probability"]
+                mix = blend[game["home_id"]]["distribution"] or {}
+                out[name] = {"model": _ll(pb if home_won else 1 - pb), "market": market, "p": pb, "y": home_won,
+                             "mix": (mix.get("model_p_home"), mix.get("market_p_home"))}
         dist = ml[game["home_id"]]["distribution"] or {}
         totals = [q for q in prices if q["market_type"] == "total" and q["selection"] == "over" and q["line"] is not None]
         if totals and "home_mean" in dist:
@@ -204,7 +208,146 @@ def summarise(per):
                           if both else None),
             "calibration": metrics.calibration([pair for s in items for pair in (s.get("pairs") or [(s["p"], s["y"])])],
                                                bins=5)}
+        sweep = blend_sweep(items)
+        if sweep:
+            report[market]["sweep"] = sweep
     return report
+
+
+def blend_sweep(items, weights=(0.0, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0)):
+    """C25 diagnostic: log loss of w x model + (1 - w) x market (both as seen at forecast time, stored in each
+    shadow row) for several model weights, on the same games. In-sample: shows the shape, the live w20
+    shadow is the honest test. -> [(w, log loss)] or []."""
+    mixes = [(s["mix"], s["y"]) for s in items if s.get("mix") and None not in s["mix"]]
+    if not mixes:
+        return []
+    out = []
+    for w in weights:
+        losses = [_ll(p if y else 1 - p) for (m, k), y in mixes for p in [w * m + (1 - w) * k]]
+        out.append((w, round(sum(losses) / len(losses), 4)))
+    return out
+
+
+# C25 closing line value: did Kalshi's price move TOWARD the model after its FIRST pre-tip forecast?
+# Results take hundreds of games to judge; price moves show an edge (or its absence) much sooner,
+# because the closing price is the best estimate there is. Per line: side = the model's side of the
+# price at forecast time (+1 above, -1 below); clv = side x (closing mid - mid then), probability points.
+ACT = 0.03                                  # "would act": model and price at least 3 points apart
+CLV_SELECTIONS = {"moneyline": "home", "total": "over", "btts": "btts_yes", "1x2": None}   # one side per pair
+
+
+def _mid(r):
+    if r["yes_bid"] is None or r["yes_ask"] is None or r["yes_ask"] - r["yes_bid"] > 0.10:
+        return None
+    return (r["yes_bid"] + r["yes_ask"]) / 2
+
+
+def _price_at(history, at):
+    """Newest snapshot at/before `at` (prices are stored only when they change) -> mid or None."""
+    then = [r for r in history if _instant(r["observed_at"]) <= at]
+    return _mid(then[-1]) if then else None
+
+
+def clv_game(store, game):
+    """-> {market: {"clv": mean, "act": mean over would-act lines or None, "lines", "act_lines"}} for one game."""
+    from ..run.forecast import PROP_MARKETS
+    from ..sports.nba.kalshi_props import prob_over
+    tip = _instant(game["scheduled_at"])
+    history = {}
+    for r in store.select_all("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi", "match_status": "matched"},
+                              order_by="observed_at"):
+        if _instant(r["observed_at"]) < tip:
+            history.setdefault(r["instrument"], []).append(r)
+    if not history:
+        return {}
+    first = {}
+    for r in store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at"):
+        if (r["inputs"] or {}).get("role") == "published" and _instant(r["made_at"]) < tip:
+            key = (r["market_type"], r["player_id"]) if r["player_id"] else (r["market_type"], r["selection"], r["line"])
+            first.setdefault(key, r)               # made_at order: the first forecast of each line wins
+    props = set(PROP_MARKETS.values())
+    lines = {}
+    for snaps in history.values():
+        q = snaps[0]
+        market, sel = q["market_type"], q["selection"]
+        if market in props and q.get("player_id"):
+            f = first.get((market, q["player_id"]))
+            p = prob_over(f, q["line"]) if f else None
+            name = "props"
+        elif market in CLV_SELECTIONS:
+            want = CLV_SELECTIONS[market]
+            if (want == "home" and sel != game["home_id"]) or (want not in (None, "home") and sel != want):
+                continue
+            f = first.get((market, sel, q["line"]))
+            p = f["probability"] if f else None
+            name = "match_result" if market == "1x2" else market
+        else:
+            continue
+        if p is None:
+            continue
+        then, close = _price_at(snaps, _instant(f["made_at"])), _mid(snaps[-1])
+        if then is None or close is None or p == then:
+            continue
+        clv = (close - then) * (1 if p > then else -1)
+        lines.setdefault(name, []).append((clv, abs(p - then) >= ACT))
+    out = {}
+    for name, vals in lines.items():
+        act = [c for c, a in vals if a]
+        out[name] = {"clv": sum(c for c, _ in vals) / len(vals), "lines": len(vals),
+                     "act": sum(act) / len(act) if act else None, "act_lines": len(act)}
+    return out
+
+
+def _mean_se(values):
+    n = len(values)
+    mean = sum(values) / n
+    return mean, ((sum((v - mean) ** 2 for v in values) / max(1, n - 1)) ** 0.5 / n ** 0.5 if n > 1 else None)
+
+
+def closing_line_value(store, league="NBA", days=14, now=None):
+    """-> {market: {"games", "lines", "clv", "se", "act": {...} or None, "verdict"}} over finished games
+    (one item per game per market: a game's lines move together)."""
+    now = now or datetime.now(timezone.utc)
+    latest = {g["game_id"]: g for g in cached_rows(store, "games", {"league_id": league})}
+    per = {}
+    for g in sorted(latest.values(), key=lambda g: g["scheduled_at"]):
+        if g["status"] == "final" and now - timedelta(days=days) <= _instant(g["scheduled_at"]) < now:
+            for market, item in clv_game(store, g).items():
+                per.setdefault(market, []).append(item)
+    report = {}
+    for market, items in per.items():
+        mean, se = _mean_se([s["clv"] for s in items])
+        acts = [s["act"] for s in items if s["act"] is not None]
+        act = None
+        if acts:
+            a_mean, a_se = _mean_se(acts)
+            act = {"games": len(acts), "lines": sum(s["act_lines"] for s in items), "clv": a_mean, "se": a_se}
+        report[market] = {"games": len(items), "lines": sum(s["lines"] for s in items), "clv": mean, "se": se,
+                          "act": act, "verdict": _clv_verdict(mean, se)}
+    return report
+
+
+def _clv_verdict(mean, se):
+    if se is None or se == 0:
+        return "too few games"
+    return ("price moves TOWARD the model" if mean - 2 * se > 0 else
+            "price moves AWAY from the model" if mean + 2 * se < 0 else "not clear yet")
+
+
+def describe_clv(league, days, report):
+    if not report:
+        return f"{league} closing-line check: no finished games with a forecast and two Kalshi prices in the last {days} days."
+    lines = [f"{league} closing-line check, last {days} days — after the model's FIRST forecast, did Kalshi's price move toward it?"]
+    for market, r in sorted(report.items()):
+        se = f" ±{100 * r['se']:.1f}" if r["se"] is not None else ""
+        lines.append(f"  {market:<13} games {r['games']:<4} lines {r['lines']:<5} average move {100 * r['clv']:+.2f} pts{se}: {r['verdict']}")
+        a = r["act"]
+        if a:
+            ase = f" ±{100 * a['se']:.1f}" if a["se"] is not None else ""
+            lines.append(f"      where the model disagreed by {100 * ACT:.0f}+ pts ({a['lines']} lines, {a['games']} games): "
+                         f"{100 * a['clv']:+.2f} pts{ase}: {_clv_verdict(a['clv'], a['se'])}")
+    lines.append("Positive = the market later agreed with the model (the sign of a real edge). 0 = the price did not move.")
+    return "\n".join(lines)
 
 
 def scorecard(store, league="NBA", days=14, now=None):
@@ -227,5 +370,8 @@ def describe(league, days, report):
             lines.append("      no closing market prices for these games")
         cal = ", ".join(f"{c['band']}: {c['mean_p']:.2f}->{c['observed']:.2f} (n={c['n']})" for c in r["calibration"])
         lines.append(f"      calibration (predicted -> happened): {cal}")
+        if r.get("sweep"):
+            lines.append("      model weight vs market (same games, in-sample): "
+                         + ", ".join(f"{w:.0%} model {ll:.3f}" for w, ll in r["sweep"]))
     lines.append("Lower = better. A few games prove nothing: give it several weeks (hundreds of games).")
     return "\n".join(lines)
