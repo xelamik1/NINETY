@@ -71,7 +71,8 @@ def scorecard_command(ctx, args):
         raise ValueError("--days must be 1-365")
     report = scorecard.scorecard(ctx.store, args.league, args.days)
     ctx.run.count("games_scored", max((r["n"] for r in report.values()), default=0))
-    return scorecard.describe(args.league, args.days, report)
+    clv = scorecard.closing_line_value(ctx.store, args.league, args.days)
+    return scorecard.describe(args.league, args.days, report) + "\n\n" + scorecard.describe_clv(args.league, args.days, clv)
 
 
 @command("market-gate", "Re-check which markets the model trails the live market on (no picks there). Autopilot does this daily.")
