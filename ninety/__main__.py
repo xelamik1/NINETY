@@ -69,9 +69,10 @@ def scorecard_command(ctx, args):
     from .run import scorecard
     if not 1 <= args.days <= 365:
         raise ValueError("--days must be 1-365")
-    report = scorecard.scorecard(ctx.store, args.league, args.days)
+    memo = {}                                      # each game's rows are read once for both checks
+    report = scorecard.scorecard(ctx.store, args.league, args.days, memo=memo)
     ctx.run.count("games_scored", max((r["n"] for r in report.values()), default=0))
-    clv = scorecard.closing_line_value(ctx.store, args.league, args.days)
+    clv = scorecard.closing_line_value(ctx.store, args.league, args.days, memo=memo)
     return scorecard.describe(args.league, args.days, report) + "\n\n" + scorecard.describe_clv(args.league, args.days, clv)
 
 
