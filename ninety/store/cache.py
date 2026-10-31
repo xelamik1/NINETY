@@ -21,15 +21,12 @@ from pathlib import Path
 import threading
 from .base import StoreError
 from .schema import table
+from ..times import instant_utc as _instant
 
 VERSION = 1
 OVERLAP = timedelta(minutes=15)
 REBUILD_AFTER = timedelta(days=7)
 EARLIEST = datetime.min.replace(tzinfo=timezone.utc)
-
-
-def _instant(text):
-    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
 def _path(cache_dir, table_name, where):

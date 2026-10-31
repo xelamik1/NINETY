@@ -6,10 +6,10 @@ import tempfile
 import unittest
 
 from ninety.contracts import ContractError, Event, Fact, Workload, match_event, quote_for_side
-from ninety.distributions import Scores, strikeout_pmf, count_probability, at_least_one
+from ninety.distributions import Scores, strikeout_pmf, at_least_one
 from ninety.examples import fixture, final_result
 from ninety.ledger import Ledger
-from ninety.policy import data_issues, price
+from ninety.policy import price
 from ninety.service import prepare, publish, publish_board, settle, run_one
 from ninety.evaluation import binary_scores, chronological_groups
 

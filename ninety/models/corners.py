@@ -13,10 +13,10 @@ Total corners ~ negative binomial(mean = home + away, size), so the spread can b
 Poisson's; `size` is fitted. Kalshi's "N+ total corners" = P(total >= N).
 """
 from dataclasses import asdict, dataclass
-from datetime import datetime
 import hashlib
 import json
 import math
+from ..times import instant as _instant
 
 START_BASE = math.log(5.0)          # ~5 corners per team per match before any data
 
@@ -35,10 +35,6 @@ class CornersParams:
     def version_id(self):
         digest = hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:10]
         return f"soccer-corners-v1-{digest}"
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def corners_by_game(stat_rows):

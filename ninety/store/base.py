@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import json
 import math
 from .schema import table
+from ..times import instant as _instant
 
 MAX_ROWS_PER_CALL = 500
 GET_CHUNK = 100          # keys per existence read (keeps URLs short)
@@ -55,10 +56,6 @@ def _check_value(column, kind, value):
                 raise StoreError(f"column {column} must be an ISO timestamp") from None
             if parsed.tzinfo is None:
                 raise StoreError(f"column {column} needs a timezone")
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def validate_row(table_name, row):

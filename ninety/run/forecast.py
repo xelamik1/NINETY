@@ -22,6 +22,7 @@ from ..models.boxsums import league_log_rows
 from ..models.joint import grid_from
 from ..sports.nba import slate, teams
 from ..store.cache import cached_rows
+from ..times import instant as _instant
 
 HORIZONS = ((timedelta(minutes=20), "pregame_t15"), (timedelta(minutes=75), "pregame_t60"),
             (timedelta(hours=4), "pregame_t180"))
@@ -32,10 +33,6 @@ def horizon_for(minutes_to_tip):
         if minutes_to_tip <= limit:
             return name
     return "pregame_early"
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def _hash(value):

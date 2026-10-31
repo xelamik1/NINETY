@@ -20,15 +20,12 @@ Fees:
 from datetime import datetime, timezone
 import math
 from .gate import sport_of
+from ..times import instant as _instant
 
 KALSHI_RATE = 0.07
 MAX_GAP = 0.10
 IMPLAUSIBLE_EDGE = 0.15     # 2026-10-22: props showed +25-35% 'edges' on stars (model error, not value)
 TRIVIAL = 0.95
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def kalshi_fee(price, contracts=1):

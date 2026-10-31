@@ -6,7 +6,6 @@ import tempfile
 from urllib.parse import parse_qs, urlparse
 import unittest
 
-from ninety.collection import collect
 from ninety.contracts import digest
 from ninety.details import collect_details
 from ninety.history import backfill

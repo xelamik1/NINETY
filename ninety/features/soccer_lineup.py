@@ -13,8 +13,8 @@ the match's own box score when replaying history, or from the published lineup (
 status "starting") for a live forecast. Missing ≠ zero: no published XI, fewer than 11 starters, or
 fewer than MIN_PRIOR earlier matches -> no share (the model then makes no adjustment).
 """
-from datetime import datetime
 from ..store.cache import cached_rows
+from ..times import instant as _instant
 
 WINDOW = 10
 MIN_PRIOR = 5
@@ -22,10 +22,6 @@ XI = 11
 USUAL_OF = 20
 MIN_USUAL = 3
 GLOBAL_USUAL = 0.84          # measured mean raw share, 7,611 team-matches 2024-26
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def team_logs(store, team_ids):

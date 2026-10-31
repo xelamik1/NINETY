@@ -5,7 +5,6 @@ import json
 import unittest
 from ninety import __main__ as menu
 from ninety.ai import client as ai
-from ninety.runlog import RunLog
 from ninety.settings import Settings
 from ninety.store.local import LocalStore
 

@@ -3,7 +3,7 @@
 PluginConformance is the test EVERY plug-in must pass. A future model is added to
 PLUGINS and automatically gets these checks.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import unittest
 from ninety.features.nba import game_packet, history_as_of
 from ninety.models import plugins

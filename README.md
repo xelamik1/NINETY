@@ -1,65 +1,75 @@
 # NINETY
 
-Sports forecasting research application for MLB, NBA, and WNBA. Rust HTTP service with a Python numerical core and a minimal web viewer.
+Sports forecasting app that learns over time: **NBA** (games, totals, spreads, team totals, player props) and **soccer**
+(EPL, La Liga, Ligue 1, Bundesliga, MLS, Champions League, Europa League, Conference League: result, goals, both teams to
+score, corners). Numerical models set every probability; an AI (DeepSeek) only explains and reviews. Every forecast is
+frozen before kick-off, graded afterwards, and judged against the closing Kalshi price.
 
-The current build collects public MLB, NBA, and WNBA schedules and game/player boxscores, serves saved evidence and coverage reports, and captures read-only Kalshi/Polymarket US market snapshots. Bounded historical boxscore batches create frozen descriptive player evidence. Cutoff-safe snapshots separate locally observed inputs from retrospective final-revision reconstruction, preserving missingness, paired exposures and observed roles. Isolated opportunity-distribution math is research-only; no player model has been fitted or approved. An offline historical benchmark fits basic team-score models with chronological train/tune/calibration/test blocks. These experiments are separate from app forecasts. Markets remain unmatched: no exact game/selection crosswalk or executable recommendations are enabled. Served forecasts still support synthetic fixtures only: there are no trained production models. Public data availability is not a commercial redistribution license.
+## How it works
 
-## Requirements
+```
+ESPN / NBA injury report / Kalshi / Polymarket      (public, read-only)
+        │  pull-slate, pull-availability, snapshot-prices, pull-boxscores
+        ▼
+the brain: Supabase Postgres (ninety/store/schema.sql) + local read cache
+        │  features/  -> as-of input packet (nothing from after the cutoff)
+        ▼
+models/  plug-ins (champion / challenger / shadow), trained time-ordered (warm-up, dev, locked)
+        │  run-slate  -> frozen forecasts (never overwritten), value view, AI explanation
+        ▼
+settle  -> results, grades, error classes, AI review   ->   scorecard / market gate / report
+```
 
-- Python 3.11 or newer
-- Rust stable and Cargo
+The **autopilot** (Windows Task Scheduler, every 15 minutes) runs all of this by itself: slates and prices at 09/12/15/18 ET,
+starters from 90 minutes before tip, re-forecasts at T-75 and T-20, grading after 06:00, a daily catch-up after 07:00
+(rosters, scorecard, market gate, storage check, backup). The PC must be on.
+
+## Commands
+
+```sh
+python -m ninety help                 # the menu (every command logs a `runs` row)
+python -m ninety store-check          # is the brain reachable?
+python -m ninety scorecard --days 30  # model vs Kalshi closing price + closing-line check
+python -m ninety value-view           # today's prices vs the model, after fees (zero picks is fine)
+python -m ninety serve                # local app at http://127.0.0.1:8090
+python -m ninety models               # model versions and their status (promotion is Alex's call)
+```
+
+`python -m ninety.cli ...` is the older research toolkit (history, benchmark, player evidence).
+
+## Code map
+
+| Folder | What lives there |
+|---|---|
+| `ninety/store/` | one interface to the brain (Supabase over PostgREST, SQLite mirror for tests), schema, read cache |
+| `ninety/sports/nba/`, `ninety/sports/soccer/` | data sources: ESPN slates, box scores, injuries, line-ups; Kalshi and Polymarket prices |
+| `ninety/features/` | the as-of input packet for one game (the cutoff rule lives here) |
+| `ninety/models/` | Elo, totals score grid, props, soccer goals and corners; trainers; scoring rules |
+| `ninety/run/` | the jobs: forecast, settle, scorecard, market gate, value view, reasoner, reviewer, backup, autopilot |
+| `ninety/ai/` | guarded AI client (monthly cap, daily pacing), prompt assembly, output schemas and validator |
+| `ninety/web/` | local read-only app server |
+| `ninety/times.py`, `ninety/eastern.py` | timestamp parsing, US Eastern time without tzdata |
+| `prompts/` | versioned prompt layers (role, sport, output) |
+| `tests/` | unit tests (LocalStore, no network) |
+| `tools/` | autopilot installer, secrets setup, release check |
+| `engineering/` | setup, configuration, data/API, deployment notes |
+| `crates/`, `bin/`, `web/` | the earlier Rust service and viewer (legacy research build) |
+
+## Rules the code enforces
+
+- Probabilities come only from numerical models. The AI extracts, explains, reviews and proposes; it never sets a number.
+- Missing is not zero. A pre-game forecast is never overwritten. Nothing from after the forecast cutoff is used.
+- Models are replaceable plug-ins; a challenger becomes champion only when Alex promotes it.
+- No value picks where the live scorecard shows the model behind the market (the market gate), nor early in the season.
+- Keys live only in `%USERPROFILE%\.ninety\secrets.json` (see [SETUP-WINDOWS](engineering/SETUP-WINDOWS.md)); never in Git.
+- Public data availability is not a commercial licence: licensed sources are needed before charging money.
 
 ## Test
 
 ```sh
-python -m unittest discover -s tests -v
-cargo test --workspace --locked
+python -m unittest discover -s tests
 python tools/release_check.py
 ```
 
-## Run
-
-```sh
-python -m ninety.cli demo
-cargo run -p ninety-api --locked
-```
-
-Open `http://127.0.0.1:8090`. If Python is not on PATH, set `NINETY_PYTHON` to the Python executable. Windows users can run `powershell -File .\Start-Ninety.ps1` after building the service, or use `tools/local.ps1` for test, demo, worker, and serve commands.
-
-The demo saves artificial forecast receipts in `runtime/ninety.sqlite3`. To process a queued fixture job, run `python -m ninety.cli worker-once` separately.
-
-For an opt-in public schedule collection, set `NINETY_NETWORK_ENABLED=true`, then run:
-
-```sh
-python -m ninety.cli collect --league MLB --date 2026-10-06
-python -m ninety.cli slate --league MLB --date 2026-10-06
-python -m ninety.cli providers
-```
-
-Choose the desired slate date explicitly. Collection observations use the actual UTC clock, even when fetching a past date. They do not recreate what was known before that game.
-
-## API
-
-- `GET /api/health`
-- `GET /api/receipts`
-- `GET /api/receipts/{id}`
-- `POST /api/jobs`
-- `GET /api/jobs/{id}`
-- `GET /api/providers`
-- `GET /api/slate?league=MLB&date=2026-10-06`
-- `POST /api/collections`
-- `GET /api/coverage?league=MLB&date=2026-10-06`
-- `GET /api/games/{event_id}`
-- `POST /api/game-collections`
-- `GET /api/market?venue=kalshi&instrument=...`
-- `POST /api/market-collections`
-
-`python -m ninety.cli fixture` prints an example packet. Job requests contain `idempotency_key` and `packet`. Forecasts, decisions, results, and review revisions are persisted with immutable records.
-
-## Configuration
-
-See `.env.example` for available settings. Configure them as environment variables; the application does not automatically load `.env` files. The service refuses unauthenticated non-loopback binding. Public network collection is off by default; paid AI calls are disabled regardless of whether keys are configured.
-
-Technical documentation: [configuration and private keys](engineering/CONFIGURATION.md), [data and API](engineering/DATA-API.md), [deployment boundary](engineering/DEPLOYMENT.md), [changes](engineering/CHANGELOG.md).
-
-This repository contains application source, runtime prompt templates, tests, and build configuration. Local notes, research documents, chat exports, private data, credentials, and generated files are excluded. Run the source-control check before pushing changes.
+More: [configuration and keys](engineering/CONFIGURATION.md), [data and API](engineering/DATA-API.md),
+[deployment](engineering/DEPLOYMENT.md), [changes](engineering/CHANGELOG.md).

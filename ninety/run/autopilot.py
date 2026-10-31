@@ -24,6 +24,7 @@ import json
 import os
 from pathlib import Path
 from ..eastern import to_eastern
+from ..times import instant as _instant
 
 WINDOWS = (9, 12, 15, 18)
 LINEUP_FROM = timedelta(minutes=90)
@@ -36,10 +37,6 @@ LOCK_STALE = timedelta(minutes=30)
 SOCCER = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL")
 CATCHUP = (("MLS", "2026"), ("LIGUE1", "2025-26"), ("ELITESERIEN", "2026"))
 HISTORY_ONLY = ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN")
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 class Lock:

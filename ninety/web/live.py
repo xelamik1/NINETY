@@ -8,10 +8,7 @@ from datetime import datetime, timezone
 import unicodedata
 from .. import providers
 from ..store.cache import cached_rows
-
-
-def _instant(v):
-    return datetime.fromisoformat(v.replace("Z", "+00:00"))
+from ..times import instant as _instant
 
 
 def summary_url(league, game_id):

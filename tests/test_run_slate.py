@@ -1,5 +1,5 @@
 """run-slate / BEFORE slot (roadmap B3 = P3.1). Synthetic history, no network."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import unittest
 from unittest import mock
 from ninety.run import forecast

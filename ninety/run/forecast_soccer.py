@@ -17,16 +17,13 @@ from ..models import plugins
 from ..models.soccer import SoccerGrid
 from ..sports.soccer import slate
 from .forecast import ensure_registered, horizon_for
+from ..times import instant as _instant
 
 STANDARD_TOTALS = (1.5, 2.5, 3.5)
 
 
 def _hash(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def kalshi_lines(store, game):

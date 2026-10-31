@@ -18,6 +18,7 @@ import hashlib
 import json
 from ... import details, providers
 from . import teams
+from ...times import instant as _instant
 
 SOURCE = "espn_summary"
 STAT_KEYS = {"points": "pts", "rebounds": "reb", "assists": "ast", "turnovers": "tov", "steals": "stl",
@@ -78,10 +79,6 @@ def parse(body, game, observed_at):
                    "stats": _stats(p), "source": SOURCE}
         logs.append({"id": _log_id(content, observed_at), **content, "observed_at": observed_at})
     return players, logs, result["rejected"]
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def _upsert_players(store, players, cache=None):

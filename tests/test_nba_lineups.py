@@ -9,7 +9,7 @@ import unittest
 from ninety import __main__ as menu
 from ninety.runlog import RunLog
 from ninety.settings import Settings
-from ninety.sports.nba import availability, lineups, teams
+from ninety.sports.nba import lineups, teams
 from ninety.store.local import LocalStore
 
 FIXTURES = Path(__file__).parent / "fixtures"

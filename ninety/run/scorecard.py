@@ -19,23 +19,36 @@ from ..models import metrics
 from ..models.joint import grid_from
 from ..models.outputs import ScoreDistribution
 from ..store.cache import cached_rows
+from ..times import instant as _instant
 
 EPS = 1e-6
-
-
-def _instant(text):
-    return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 def _ll(p):
     return -math.log(min(max(p, EPS), 1 - EPS))
 
 
-def final_batch(store, game, role="published", all_rows=None):
+def game_rows(store, table, game, memo=None):
+    """A game's forecasts (made_at order) or matched Kalshi snapshots (observed_at order), read once per
+    `memo` dict: the scorecard and the closing-line check share the same reads."""
+    key = (table, game["game_id"])
+    if memo is not None and key in memo:
+        return memo[key]
+    if table == "forecasts":
+        rows = store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at")
+    else:   # every row (paged): a single read is capped at 1,000 and a game with props (C17) can pass that
+        rows = store.select_all("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi", "match_status": "matched"},
+                                order_by="observed_at")
+    if memo is not None:
+        memo[key] = rows
+    return rows
+
+
+def final_batch(store, game, role="published", all_rows=None, memo=None):
     """Team-market rows of `role` from the newest batch made before tip-off (per model family)."""
     tip = _instant(game["scheduled_at"])
     if all_rows is None:
-        all_rows = store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at")
+        all_rows = game_rows(store, "forecasts", game, memo)
     rows = [r for r in all_rows
             if (r["inputs"] or {}).get("role") == role and not r["market_type"].startswith("player_")
             and _instant(r["made_at"]) < tip]
@@ -46,13 +59,11 @@ def final_batch(store, game, role="published", all_rows=None):
     return [r for r in rows if r["inputs_hash"] in keep]
 
 
-def closing_prices(store, game):
+def closing_prices(store, game, memo=None):
     """Newest Kalshi snapshot per instrument before tip-off -> list of rows with a usable mid."""
     tip = _instant(game["scheduled_at"])
     best = {}
-    # every row (paged): a single read is capped at 1,000 and a game with props (C17) can pass that
-    for r in store.select_all("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi", "match_status": "matched"},
-                              order_by="observed_at"):
+    for r in game_rows(store, "price_snapshots", game, memo):
         if _instant(r["observed_at"]) < tip:
             best[r["instrument"]] = r
     out = []
@@ -99,9 +110,9 @@ def score_props(store, game, all_rows, prices):
             "p": sum(p for p, _ in pairs) / len(pairs), "y": None, "pairs": pairs, "props": len(pairs)}
 
 
-def score_nba_game(store, game):
-    all_rows = store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at")
-    rows, prices = final_batch(store, game, all_rows=all_rows), closing_prices(store, game)
+def score_nba_game(store, game, memo=None):
+    all_rows = game_rows(store, "forecasts", game, memo)
+    rows, prices = final_batch(store, game, all_rows=all_rows), closing_prices(store, game, memo)
     out = {}
     ml = {r["selection"]: r for r in rows if r["market_type"] == "moneyline"}
     home_won = game["home_score"] > game["away_score"]
@@ -144,8 +155,8 @@ def score_nba_game(store, game):
     return out
 
 
-def score_soccer_game(store, game, result):
-    rows, prices = final_batch(store, game), closing_prices(store, game)
+def score_soccer_game(store, game, result, memo=None):
+    rows, prices = final_batch(store, game, memo=memo), closing_prices(store, game, memo)
     p = {r["selection"]: r["probability"] for r in rows if r["market_type"] == "1x2"}
     if len(p) < 3:
         return {}
@@ -175,7 +186,7 @@ def score_soccer_game(store, game, result):
     return out
 
 
-def graded(store, league="NBA", days=14, now=None):
+def graded(store, league="NBA", days=14, now=None, memo=None):
     """-> {market: [per-game {"model", "market", "p", "y"}]} over finished games (one per game per market)."""
     from ..models.soccer import regulation
     now = now or datetime.now(timezone.utc)
@@ -186,10 +197,10 @@ def graded(store, league="NBA", days=14, now=None):
     per = {}
     for g in sorted(games, key=lambda g: g["scheduled_at"]):
         if league == "NBA":
-            scored = score_nba_game(store, g)
+            scored = score_nba_game(store, g, memo)
         else:
             reg = regulation(g)
-            scored = score_soccer_game(store, g, reg) if reg else {}
+            scored = score_soccer_game(store, g, reg, memo) if reg else {}
         for market, s in scored.items():
             per.setdefault(market, []).append(s)
     return per
@@ -248,20 +259,19 @@ def _price_at(history, at):
     return _mid(then[-1]) if then else None
 
 
-def clv_game(store, game):
+def clv_game(store, game, memo=None):
     """-> {market: {"clv": mean, "act": mean over would-act lines or None, "lines", "act_lines"}} for one game."""
     from ..run.forecast import PROP_MARKETS
     from ..sports.nba.kalshi_props import prob_over
     tip = _instant(game["scheduled_at"])
     history = {}
-    for r in store.select_all("price_snapshots", {"game_id": game["game_id"], "venue": "kalshi", "match_status": "matched"},
-                              order_by="observed_at"):
+    for r in game_rows(store, "price_snapshots", game, memo):
         if _instant(r["observed_at"]) < tip:
             history.setdefault(r["instrument"], []).append(r)
     if not history:
         return {}
     first = {}
-    for r in store.select_all("forecasts", {"game_id": game["game_id"]}, order_by="made_at"):
+    for r in game_rows(store, "forecasts", game, memo):
         if (r["inputs"] or {}).get("role") == "published" and _instant(r["made_at"]) < tip:
             key = (r["market_type"], r["player_id"]) if r["player_id"] else (r["market_type"], r["selection"], r["line"])
             first.setdefault(key, r)               # made_at order: the first forecast of each line wins
@@ -304,7 +314,7 @@ def _mean_se(values):
     return mean, ((sum((v - mean) ** 2 for v in values) / max(1, n - 1)) ** 0.5 / n ** 0.5 if n > 1 else None)
 
 
-def closing_line_value(store, league="NBA", days=14, now=None):
+def closing_line_value(store, league="NBA", days=14, now=None, memo=None):
     """-> {market: {"games", "lines", "clv", "se", "act": {...} or None, "verdict"}} over finished games
     (one item per game per market: a game's lines move together)."""
     now = now or datetime.now(timezone.utc)
@@ -312,7 +322,7 @@ def closing_line_value(store, league="NBA", days=14, now=None):
     per = {}
     for g in sorted(latest.values(), key=lambda g: g["scheduled_at"]):
         if g["status"] == "final" and now - timedelta(days=days) <= _instant(g["scheduled_at"]) < now:
-            for market, item in clv_game(store, g).items():
+            for market, item in clv_game(store, g, memo).items():
                 per.setdefault(market, []).append(item)
     report = {}
     for market, items in per.items():
@@ -350,9 +360,10 @@ def describe_clv(league, days, report):
     return "\n".join(lines)
 
 
-def scorecard(store, league="NBA", days=14, now=None):
-    """-> {market: {"n", "model_log_loss", "market": {...paired...} or None, "calibration"}} over finished games."""
-    return summarise(graded(store, league, days, now))
+def scorecard(store, league="NBA", days=14, now=None, memo=None):
+    """-> {market: {"n", "model_log_loss", "market": {...paired...} or None, "calibration"}} over finished games.
+    Pass the same `memo` dict to closing_line_value to reuse this call's reads."""
+    return summarise(graded(store, league, days, now, memo))
 
 
 def describe(league, days, report):

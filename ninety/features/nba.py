@@ -9,18 +9,15 @@ Every model gets the same packet, so no model can use different or later data:
 - rest: days since each team's previous game.
 - missing: a plain list of what we don't know (never filled with zeros).
 """
-from datetime import datetime, timedelta
+from datetime import timedelta
 from ..models.absences import absences as missing_players, out_players, season_changes
 from ..models.boxsums import league_log_rows, team_boxes
 from ..models.games import COUNTED_PHASES
 from ..eastern import to_eastern
 from ..store.cache import cached_rows
+from ..times import instant as _instant
 
 RESULT_KNOWN_AFTER = timedelta(hours=4)
-
-
-def _instant(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def history_as_of(store, cutoff, league_id="NBA", observations=None):
