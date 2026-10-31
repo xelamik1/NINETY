@@ -96,9 +96,14 @@ class ClientTest(unittest.TestCase):
 
     def test_low_priority_paced_normal_not(self):
         from datetime import datetime, timezone
-        self.spent("ai:today", 4.0, datetime.now(timezone.utc))      # most of the cap used today already
+        from unittest import mock
+        import ninety.ai.client as client_module
+        fixed = datetime(2026, 10, 28, 15, 0, tzinfo=timezone.utc)       # a fixed day: on a month's last day the
+        real = client_module.daily_allowance                             # whole remainder is today's share
+        self.spent("ai:today", 4.0, fixed)                               # most of the cap used today already
         t = FakeTransport(reply({"ok": True}), reply({"ok": True}))
-        with self.assertRaisesRegex(ai.BudgetExceeded, "paced"):
+        with mock.patch.object(client_module, "daily_allowance", lambda store, cap: real(store, cap, fixed)), \
+                self.assertRaisesRegex(ai.BudgetExceeded, "paced"):
             self.client(transport=t).complete_json(MESSAGES, role="x", max_tokens=30, priority="low")
         self.assertEqual(t.calls, [])                                # nothing sent
         self.client(transport=t).complete_json(MESSAGES, role="x", max_tokens=30)   # normal still allowed
