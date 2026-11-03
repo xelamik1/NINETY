@@ -124,8 +124,9 @@ def score_nba_game(store, game, memo=None):
         if len({q["selection"] for q in mkt}) == 2:
             mh = next(q["mid"] for q in mkt if q["selection"] == game["home_id"])
             ma = next(q["mid"] for q in mkt if q["selection"] == game["away_id"])
-            pm = mh / (mh + ma)
-            market = _ll(pm if home_won else 1 - pm)
+            if mh + ma > 0:                              # two zero mids: no usable book (AUDIT-3 F11)
+                pm = mh / (mh + ma)
+                market = _ll(pm if home_won else 1 - pm)
         out["moneyline"] = {"model": model, "market": market, "p": p, "y": home_won}
         # C13/C25 shadows: model + market at forecast time, 50/50 (moneyline_blend) and 20/80 (moneyline_blend20)
         for name, version in (("moneyline_blend", "market-blend-nba-v1-w50"), ("moneyline_blend20", "market-blend-nba-v1-w20")):

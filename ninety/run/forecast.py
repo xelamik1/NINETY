@@ -67,8 +67,8 @@ def market_blend(store, game, now, p_home, blend=BLEND):
         if (p["venue"] == "kalshi" and p["market_type"] == "moneyline" and p["yes_bid"] is not None
                 and p["yes_ask"] is not None and p["yes_ask"] - p["yes_bid"] <= 0.10):
             mids[p["selection"]] = (p["yes_bid"] + p["yes_ask"]) / 2
-    if game["home_id"] not in mids or game["away_id"] not in mids:
-        return None
+    if game["home_id"] not in mids or game["away_id"] not in mids or mids[game["home_id"]] + mids[game["away_id"]] <= 0:
+        return None                                  # no usable two-sided book (both mids 0 can't be normalised)
     market = mids[game["home_id"]] / (mids[game["home_id"]] + mids[game["away_id"]])
     w = blend["weight"]
     if store.get("model_versions", {"version_id": blend["version_id"]}) is None:
@@ -152,6 +152,8 @@ def _row(game, packet, chosen, role, horizon, market_type, selection, line, prob
     inputs_hash = _hash({k: v for k, v in inputs.items() if k != "cutoff"})
     # C11b: no horizon in the key: a re-run stores a new row only when WHAT the model saw changed
     key = [game["game_id"], market_type, selection, line, chosen["version_id"], inputs_hash]
+    if role == "shadow_blend":
+        key.append(distribution["market_p_home"])   # a blend also SAW the price: a moved price is a new forecast (AUDIT-3 F3)
     return {"forecast_id": "fc:" + _hash(key)[:32], "run_id": run_id, "game_id": game["game_id"],
             "league_id": game["league_id"], "horizon": horizon, "market_type": market_type, "selection": selection,
             "player_id": None, "line": line, "probability": round(min(max(probability, 0.0), 1.0), 6),
