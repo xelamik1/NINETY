@@ -83,18 +83,24 @@ def replay(games, params=SoccerParams(), no_update=frozenset(), lineups=None, sh
     lineups = lineups or {}
     shots = shots or {}           # C8d: {(game_id, team_id): shots on target}; missing = learn from goals only
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
-    att, dfn, season_of, base = {}, {}, {}, {}
+    att, dfn, season_of, season_src, base = {}, {}, {}, {}, {}
     league_of, strength = {}, dict(LEAGUE_STRENGTH_PRIOR)
     out = []
     for g in ordered:
         h, a, comp = g["home_id"], g["away_id"], g["league_id"]
         if comp not in CUP_COMPETITIONS:
             league_of[h] = league_of[a] = comp           # a club's league = its latest domestic competition
+        cup = comp in CUP_COMPETITIONS
         for t in (h, a):
-            if t in season_of and season_of[t] != g["season"]:
+            # a club's season is its DOMESTIC league's: a calendar-year league ("2026") and a European cup
+            # ("2026-27") alternating must not look like a new season each time (AUDIT-3 F20). Cup labels
+            # count only for a club with no domestic match yet; its first domestic label then just takes over.
+            if cup and season_src.get(t) == "domestic":
+                continue
+            if t in season_of and season_of[t] != g["season"] and not (season_src[t] == "cup" and not cup):
                 att[t] = att.get(t, 0.0) * params.carry_over
                 dfn[t] = dfn.get(t, 0.0) * params.carry_over
-            season_of[t] = g["season"]
+            season_of[t], season_src[t] = g["season"], "cup" if cup else "domestic"
         b = base.get(comp, START_BASE)
         edge = 0.0 if g.get("neutral_site") else params.home_edge
         lh, la = league_of.get(h), league_of.get(a)
