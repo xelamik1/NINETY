@@ -17,13 +17,14 @@ Fees:
   (Kalshi's published general formula; ASSUMPTION to re-check per series).
 - Polymarket US: fee not known here -> edge shown before fees and flagged.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 from .gate import sport_of
 from ..times import instant as _instant
 
 KALSHI_RATE = 0.07
 MAX_GAP = 0.10
+MAX_QUOTE_AGE = timedelta(hours=2)   # AUDIT-3 F8: an older stored price is not a price you can trade now
 IMPLAUSIBLE_EDGE = 0.15     # 2026-10-22: props showed +25-35% 'edges' on stars (model error, not value)
 TRIVIAL = 0.95
 
@@ -78,12 +79,12 @@ def quote_for(forecast, prices, game):
             side = yes                         # "team wins by more than X" == team at handicap -X
         if side is not None:
             out.append({"venue": p["venue"], "ask": side[0], "bid": side[1], "snapshot": p["id"],
-                        "instrument": p["instrument"]})
+                        "instrument": p["instrument"], "observed_at": p.get("observed_at")})
     return out
 
 
-def assess(forecast, quotes, min_edge, behind=frozenset()):
-    """-> dict with best quote, fee, edge, decision and reasons.
+def assess(forecast, quotes, min_edge, behind=frozenset(), now=None):
+    """-> dict with best quote, fee, edge, decision and reasons. now: when the price is judged (stale check).
     behind: {(sport, market_type)} where the live scorecard shows the model trailing the market (run/gate.py)."""
     reasons = []
     if (sport_of(forecast.get("league_id")), forecast["market_type"]) in behind:
@@ -109,19 +110,24 @@ def assess(forecast, quotes, min_edge, behind=frozenset()):
     best = max(scored, key=lambda q: q["edge"])
     if best["bid"] is not None and best["ask"] - best["bid"] > MAX_GAP:
         reasons.append("wide_spread")
+    if best["bid"] is None:
+        reasons.append("one_sided_book")      # an ask with no bid is no real two-sided market (AUDIT-3 F8)
+    if now is not None and best.get("observed_at") and now - _instant(best["observed_at"]) > MAX_QUOTE_AGE:
+        reasons.append("stale_price")
     if best["edge"] < min_edge:
         reasons.append("edge_below_threshold")
     if not best["fee_known"]:
         reasons.append("fee_unknown")
     if best["edge"] > IMPLAUSIBLE_EDGE:
         reasons.append("implausible_edge")    # a liquid market is almost never this wrong: model error is likelier
+    # AUDIT-3 F7: unconfirmed starters and an unknown fee were warnings only; they now block a pick too
     blocking = {"wide_spread", "edge_below_threshold", "low_data", "early_season", "unproven_model", "implausible_edge",
-                "behind_market"}
+                "behind_market", "starters_unconfirmed", "fee_unknown", "one_sided_book", "stale_price"}
     decision = "value_candidate" if not (blocking & set(reasons)) else "pass"
     return {"decision": decision, "reasons": reasons, "best": best}
 
 
-def latest_published(store, game_ids):
+def latest_published(store, game_ids, as_of=None):
     """Newest published forecast per (game, market, selection, line), from the game's NEWEST forecast batch
     only: a line that the latest run no longer forecasts (other model, other Kalshi lines) must not show
     an older probability next to newer ones. Team markets of one run share an inputs_hash per model;
@@ -129,7 +135,8 @@ def latest_published(store, game_ids):
     latest = {}
     for game_id in game_ids:
         rows = [r for r in store.select_all("forecasts", {"game_id": game_id}, order_by="made_at")
-                if (r["inputs"] or {}).get("role") == "published"]
+                if (r["inputs"] or {}).get("role") == "published"
+                and (as_of is None or _instant(r["made_at"]) <= as_of)]      # AUDIT-3 F4: never a later forecast
         newest = {}                                   # model kind (by version prefix) -> newest team-market batch
         for r in rows:
             if not r["market_type"].startswith("player_"):
@@ -230,7 +237,7 @@ def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None, behind
         g["game_id"] for g in games
         if g.get("status") not in (None, "scheduled", "delayed")
         or (g.get("scheduled_at") and _instant(g["scheduled_at"]) <= as_of)}
-    published = latest_published(store, list(by_id))
+    published = latest_published(store, list(by_id), as_of)
     started_passes = [{"forecast": f, "decision": "pass", "reasons": ["game_started"]}
                       for f in published if f["game_id"] in started]
     published = [f for f in published if f["game_id"] not in started]
@@ -251,7 +258,7 @@ def value_view(store, games, as_of=None, min_edge=0.03, prop_quotes=None, behind
         key = (f["game_id"], moment)
         if key not in price_cache:                     # one read per game (and moment), not per forecast
             price_cache[key] = latest_prices(store, f["game_id"], moment)
-        result = assess(f, quote_for(f, price_cache[key], game), min_edge, behind)
+        result = assess(f, quote_for(f, price_cache[key], game), min_edge, behind, now=moment)
         item = {"forecast": f, **result}
         (candidates if result["decision"] == "value_candidate" else passes).append(item)
     most_likely = main_lines(candidates + passes)

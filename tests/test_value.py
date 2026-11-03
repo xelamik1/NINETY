@@ -112,6 +112,10 @@ class ValueViewTest(unittest.TestCase):
             self.assertEqual(likely, [])
             self.assertEqual(passes[0]["reasons"], ["game_started"])
         before = {**GAME, "status": "scheduled", "scheduled_at": TIP.isoformat()}
+        _, picks, passes = value.value_view(self.store, [before], as_of=TIP - timedelta(minutes=10))
+        self.assertIn("stale_price", passes[0]["reasons"])       # the pre-game price is hours old (AUDIT-3 F8)
+        self.store.insert("price_snapshots", dict(price(3, "kalshi", "moneyline", GAME["home_id"], 0.50, 0.52,
+                                                        observed=TIP - timedelta(minutes=15)), instrument="I2"))
         _, picks, _ = value.value_view(self.store, [before], as_of=TIP - timedelta(minutes=10))
         self.assertEqual(len(picks), 1)
 
@@ -160,9 +164,10 @@ class ValueViewTest(unittest.TestCase):
     def test_polymarket_other_team_is_no_side_and_fee_flagged(self):
         self.store.insert("forecasts", [fc(1, "moneyline", GAME["away_id"], 0.50)])
         self.store.insert("price_snapshots", price(1, "polymarket_us", "moneyline", GAME["home_id"], 0.55, 0.56))
-        _, picks, _ = self.view()
-        self.assertAlmostEqual(picks[0]["best"]["ask"], 0.45)
-        self.assertIn("fee_unknown", picks[0]["reasons"])
+        _, picks, passes = self.view()
+        self.assertEqual(picks, [])                               # unknown fee blocks (AUDIT-3 F7)
+        self.assertAlmostEqual(passes[0]["best"]["ask"], 0.45)
+        self.assertIn("fee_unknown", passes[0]["reasons"])
 
     def test_prices_after_the_moment_are_ignored(self):
         self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.52)])
@@ -183,11 +188,22 @@ class ValueViewTest(unittest.TestCase):
         self.assertTrue(any("same_bet_other_line" in p["reasons"] for p in passes))
         self.assertFalse(any(p["forecast"]["forecast_id"] == "fc3" for p in picks + passes))
 
-    def test_starters_unconfirmed_flagged_not_blocking(self):
+    def test_starters_unconfirmed_blocks(self):
+        # AUDIT-3 F7: was a warning on a pick; a forecast that hasn't seen the starters is never a pick now
         self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.62, missing=["home: starters unknown"])])
         self.store.insert("price_snapshots", price(1, "kalshi", "moneyline", GAME["home_id"], 0.50, 0.52))
-        _, picks, _ = self.view()
-        self.assertIn("starters_unconfirmed", picks[0]["reasons"])
+        _, picks, passes = self.view()
+        self.assertEqual(picks, [])
+        self.assertIn("starters_unconfirmed", passes[0]["reasons"])
+
+    def test_one_sided_book_and_later_forecast_never_used(self):
+        self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.62)])
+        self.store.insert("price_snapshots", price(1, "kalshi", "moneyline", GAME["home_id"], None, 0.52))
+        _, picks, passes = self.view()
+        self.assertEqual(picks, [])
+        self.assertIn("one_sided_book", passes[0]["reasons"])     # an ask with no bid (AUDIT-3 F8)
+        likely, picks, passes = self.view(as_of=MADE - timedelta(hours=1))
+        self.assertEqual((likely, picks, passes), ([], [], []))  # AUDIT-3 F4: the forecast came later
 
     def test_latest_forecast_per_bet_is_used(self):
         self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.50),
