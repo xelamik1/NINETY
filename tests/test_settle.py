@@ -115,6 +115,27 @@ class SettleTest(unittest.TestCase):
         self.assertGreater(s["published"]["n"], 0)
 
 
+    def test_five_lines_are_not_a_full_box(self):
+        # AUDIT-3 F13: a partial feed with 5 teammates used to void the missing player's prop
+        line = lambda pid: {"player_id": pid, "team_id": "H", "did_not_play": False, "minutes_seconds": 600, "stats": {}}
+        f = {"market_type": "player_points", "player_id": "p9", "inputs": {"team_id": "H"}}
+        self.assertEqual(settle.prop_value({f"p{i}": line(f"p{i}") for i in range(5)}, f), "unresolved")
+
+    def test_changed_grade_is_appended_never_rewritten(self):
+        # AUDIT-3 F5: a stat correction across the line (20 -> 21 vs 20.5) kept the same review id = old grade
+        old = {"review_id": "review:a", "forecast_id": "fc1", "outcome": "loss", "probability_of_outcome": 0.4, "metrics": {}}
+        same = dict(old)
+        changed = dict(old, outcome="win", probability_of_outcome=0.6)
+        self.assertEqual(settle.new_reviews([same], {"review:a": old}), [])
+        fresh = settle.new_reviews([changed], {"review:a": old})
+        self.assertEqual(len(fresh), 1)
+        self.assertNotEqual(fresh[0]["review_id"], "review:a")
+        self.assertEqual(fresh[0]["metrics"]["corrects"], "review:a")
+        current = settle.current_reviews([dict(old, created_at="2026-11-01T10:00:00+00:00"),
+                                          dict(fresh[0], created_at="2026-11-02T10:00:00+00:00")])
+        self.assertEqual([r["outcome"] for r in current], ["win"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -181,10 +202,10 @@ class GradingEdgesTest(unittest.TestCase):
     def test_player_missing_from_full_box_score_is_void(self):
         line = lambda pid, team: {"player_id": pid, "team_id": team, "did_not_play": False,
                                   "minutes_seconds": 1200, "stats": {"pts": 10}}
-        f = {"market_type": "player_points", "player_id": "p9", "inputs": {"team_id": "H"}}
+        f = {"market_type": "player_points", "player_id": "p99", "inputs": {"team_id": "H"}}
         partial = {f"p{i}": line(f"p{i}", "H") for i in range(3)}
         full = {f"p{i}": line(f"p{i}", "H") for i in range(settle.FULL_BOX)}
         self.assertEqual(settle.prop_value(partial, f), "unresolved")     # box score not in yet: wait
         self.assertEqual(settle.prop_value(full, f), "dnp")               # inactive: the prop voids
-        self.assertEqual(settle.prop_value({**full, "p9": line("p9", "H")}, f), 10)
+        self.assertEqual(settle.prop_value({**full, "p99": line("p99", "H")}, f), 10)
         self.assertEqual(settle.prop_value(full, {**f, "inputs": {}}), "unresolved")   # team unknown: never guess

@@ -62,7 +62,9 @@ def market_probability(store, forecast, game, cache):
 def build(store, days=7, league=None, now=None):
     now = now or datetime.now(timezone.utc)
     since = now - timedelta(days=days)
-    reviews = [r for r in store.select_all("reviews", order_by="created_at") if _instant(r["created_at"]) >= since]
+    from .settle import current_reviews
+    reviews = current_reviews([r for r in store.select_all("reviews", order_by="created_at")
+                               if _instant(r["created_at"]) >= since])     # a corrected grade replaces the old one
     forecasts = store.get_many("forecasts", [r["forecast_id"] for r in reviews]) if reviews else {}
     games, cache = {}, {}
     groups = {}

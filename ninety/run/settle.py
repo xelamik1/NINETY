@@ -142,7 +142,8 @@ def player_lines(store, game_id):
     return latest
 
 
-FULL_BOX = 5       # a team with at least this many player lines has its box score in
+FULL_BOX = 10      # a team's box score counts as complete only with this many player lines: ESPN lists every
+                   # active player (13+, DNPs included), so 5 could be a partial feed (AUDIT-3 F13)
 
 
 def prop_value(lines, forecast):
@@ -293,7 +294,9 @@ def settle_soccer(store, run, competition, day, now=None, fetch=None):
                                              "corners_total": per_team[game["home_id"]] + per_team[game["away_id"]]}}
         rows = [r for r in (review_row(f, grading, game, {}, corrected) for f in forecasts) if r is not None]
         known = store.get_many("reviews", [r["review_id"] for r in rows])
-        fresh = [r for r in rows if r["review_id"] not in known]
+        fresh = new_reviews(rows, known)
+        known.update(store.get_many("reviews", [r["review_id"] for r in fresh if r["review_id"] not in known]))
+        fresh = [r for r in fresh if r["review_id"] not in known]
         for i in range(0, len(fresh), 400):
             store.insert("reviews", fresh[i:i + 400])
         run.count("reviews_new", len(fresh))
@@ -331,7 +334,9 @@ def settle(store, run, day, now=None, fetch=None, settings=None, review_client=N
         if not store.get("results", {"id": result["id"]}):
             _insert_result(store, run, result)
         known = store.get_many("reviews", [r["review_id"] for r in rows])
-        fresh = [r for r in rows if r["review_id"] not in known]
+        fresh = new_reviews(rows, known)
+        known.update(store.get_many("reviews", [r["review_id"] for r in fresh if r["review_id"] not in known]))
+        fresh = [r for r in fresh if r["review_id"] not in known]
         if ai_reviews and result["status"] == "final":
             from . import review as ai_review
             for r in fresh:
@@ -344,6 +349,28 @@ def settle(store, run, day, now=None, fetch=None, settings=None, review_client=N
         run.count("reviews_unchanged", len(rows) - len(fresh))
         reviews.extend(rows)
     return games, reviews
+
+
+def new_reviews(rows, known):
+    """Rows not stored yet. A stored review whose grade CHANGED (a corrected stat or corner count across the line)
+    is never rewritten: the corrected grade is appended under its own id, pointing at the one it replaces (F5)."""
+    fresh = []
+    for r in rows:
+        old = known.get(r["review_id"])
+        if old is None:
+            fresh.append(r)
+        elif (old["outcome"], old["probability_of_outcome"]) != (r["outcome"], r["probability_of_outcome"]):
+            fresh.append({**r, "review_id": "review:" + _hash([r["review_id"], r["outcome"], r["probability_of_outcome"]])[:32],
+                          "metrics": {**r["metrics"], "corrects": r["review_id"]}})
+    return fresh
+
+
+def current_reviews(reviews):
+    """Newest review per forecast (a corrected grade replaces the earlier one in every average)."""
+    latest = {}
+    for r in sorted(reviews, key=lambda r: r.get("created_at") or ""):
+        latest[r["forecast_id"]] = r
+    return list(latest.values())
 
 
 def summary(reviews):
