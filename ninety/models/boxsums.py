@@ -9,7 +9,7 @@ back to something it knows (points), not pretend the missing stats were 0.
 from ..store.cache import cached_rows
 
 NEEDED = ("pts", "fga", "fta", "oreb", "tov")
-
+MIN_LINES = 8      # an ESPN NBA box lists every active player (13+, DNPs included); fewer = partial feed
 
 def league_log_rows(store, league_id="NBA"):
     """player_game_logs for one league only, read team by team (uses the team_id index).
@@ -33,9 +33,10 @@ def team_boxes(store, league_id="NBA", rows=None, cutoff=None):
         if cutoff is not None and datetime.fromisoformat(row["observed_at"].replace("Z", "+00:00")) > cutoff:
             continue
         latest[(row["game_id"], row["player_id"])] = row          # newest observation wins
-    boxes, broken, threes, threes_unknown = {}, set(), {}, set()
+    boxes, broken, threes, threes_unknown, lines = {}, set(), {}, set(), {}
     for (game_id, _), row in latest.items():
         key = (game_id, row["team_id"])
+        lines[key] = lines.get(key, 0) + 1
         if row["did_not_play"]:
             boxes.setdefault(key, {k: 0 for k in NEEDED})
             continue
@@ -54,7 +55,7 @@ def team_boxes(store, league_id="NBA", rows=None, cutoff=None):
             t[1] += stats["fg3m"]
     out = {}
     for key, box in boxes.items():
-        if key in broken:
+        if key in broken or lines[key] < MIN_LINES:     # a partial feed is unknown, never a small box (AUDIT-3 F12)
             out[key] = None
         else:
             out[key] = {**box, "possessions": box["fga"] - box["oreb"] + box["tov"] + 0.44 * box["fta"]}

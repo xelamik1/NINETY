@@ -161,6 +161,14 @@ class ValueViewTest(unittest.TestCase):
         self.assertAlmostEqual(asks["fc1"], 0.50)            # NO ask = 1 - YES bid
         self.assertAlmostEqual(asks["fc2"], 0.50)            # "wins by more than 4.5" == -4.5
 
+    def test_under_never_matched_to_a_whole_number_no_side(self):
+        # AUDIT-3 F6: NO on "more than 10" also wins at exactly 10; our "under 10" excludes that push
+        f = {"market_type": "total", "selection": "under", "line": 10.0}
+        p = price(1, "kalshi", "total", "over", 0.50, 0.52, line=10.0)
+        self.assertEqual(value.quote_for(f, [p], GAME), [])
+        self.assertEqual(len(value.quote_for(dict(f, selection="over"), [p], GAME)), 1)
+        self.assertEqual(len(value.quote_for(dict(f, line=10.5), [dict(p, line=10.5)], GAME)), 1)
+
     def test_polymarket_other_team_is_no_side_and_fee_flagged(self):
         self.store.insert("forecasts", [fc(1, "moneyline", GAME["away_id"], 0.50)])
         self.store.insert("price_snapshots", price(1, "polymarket_us", "moneyline", GAME["home_id"], 0.55, 0.56))

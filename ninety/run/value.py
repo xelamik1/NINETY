@@ -51,6 +51,12 @@ def latest_prices(store, game_id, as_of):
     return list(best.values())
 
 
+def _whole(line):
+    """A whole-number line: NO on "more than N" also wins at exactly N, but our "under N" excludes the push, so the
+    two are different bets and never matched (AUDIT-3 F6). Lines like 224.5 have no push: NO == under."""
+    return line is not None and float(line).is_integer()
+
+
 def quote_for(forecast, prices, game):
     """-> list of {venue, ask, bid, snapshot} that buy exactly this forecast's outcome."""
     out = []
@@ -71,9 +77,9 @@ def quote_for(forecast, prices, game):
         elif market == "btts":
             side = yes if selection == "btts_yes" else no if selection == "btts_no" else None
         elif market in ("total", "corners_total") and p["line"] == line:
-            side = yes if selection == "over" else no if selection == "under" else None
+            side = yes if selection == "over" else no if selection == "under" and not _whole(line) else None
         elif market == "team_total" and p["line"] == line and "|" in selection                 and p["selection"] == selection.split("|")[0] + "|over":
-            side = yes if selection.endswith("|over") else no if selection.endswith("|under") else None
+            side = yes if selection.endswith("|over") else no if selection.endswith("|under") and not _whole(line) else None
         elif market == "spread" and p["selection"] == selection and p["line"] is not None \
                 and line is not None and abs(-p["line"] - line) < 1e-9:
             side = yes                         # "team wins by more than X" == team at handicap -X

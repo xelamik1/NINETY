@@ -98,6 +98,34 @@ class SeasonChangeTest(unittest.TestCase):
         out2 = ab.season_changes(season()[0], season()[1], upcoming)
         self.assertGreater(out2[("B", "2026-27")]["raw_delta"], 0)      # B's roster now includes the star
 
+    def test_later_opener_never_moves_an_earlier_teams_change(self):
+        # AUDIT-3 F18: centring on the whole season let a LATER opening game change an earlier team's number
+        history, by_game = season()
+        history.append({"game_id": "n1", "home_id": "C", "away_id": "A", "season": "2026-27"})
+        by_game["n1"] = [row("n1", "C", "star", 36, 28), row("n1", "A", "bench", 30, 10)]
+        before = ab.season_changes(history, by_game)[("A", "2026-27")]["delta"]
+        history.append({"game_id": "n2", "home_id": "B", "away_id": "C", "season": "2026-27"})
+        by_game["n2"] = [row("n2", "B", "b1", 36, 40), row("n2", "C", "star", 36, 28)]
+        after = ab.season_changes(history, by_game)
+        self.assertEqual(after[("A", "2026-27")]["delta"], before)
+        self.assertIn(("B", "2026-27"), after)
+
+    def test_simultaneous_games_never_see_each_other(self):
+        # AUDIT-3 F17: two games with the same tip time shared league averages updated mid-group
+        from ninety.models import totals
+        g = lambda gid, h, a, day, hs: {"game_id": gid, "scheduled_at": f"2026-01-{day:02d}T00:00:00+00:00",
+                                        "season": "2025-26", "home_id": h, "away_id": a, "home_score": hs, "away_score": 100}
+        warm = [g(f"w{i}", "A", "B", i + 1, 110) for i in range(3)] + [g(f"v{i}", "C", "D", i + 1, 105) for i in range(3)]
+        probe = lambda score: totals.replay(warm + [g("x1", "C", "D", 9, score), g("x2", "A", "B", 9, 110)], {},
+                                            totals.TotalsParams(league_lr=0.5))[-1]["exp_total"]
+        self.assertAlmostEqual(probe(100), probe(160), places=9)
+        from ninety.models.soccer import replay as soccer_replay
+        m = lambda gid, h, a, hs: {"game_id": gid, "league_id": "EPL", "season": "2025-26", "status": "final",
+                                   "scheduled_at": "2026-01-09T15:00:00+00:00", "home_id": h, "away_id": a,
+                                   "home_score": hs, "away_score": 0}
+        goals = lambda n: soccer_replay([m("x1", "C", "D", n), m("x2", "A", "B", 1)])[-1]["home_exp"]
+        self.assertAlmostEqual(goals(0), goals(6), places=9)
+
     def test_roster_weight_moves_offense_only_at_boundary(self):
         from ninety.models import totals
         g = lambda i, s: {"game_id": f"t{i}", "scheduled_at": f"2026-0{1 + i // 28}-{i % 28 + 1:02d}T00:00:00+00:00",
