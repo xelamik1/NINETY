@@ -85,7 +85,13 @@ def score_props(store, game, all_rows, prices):
         if (r["market_type"] in stat_of and (r["inputs"] or {}).get("role") == "published"
                 and _instant(r["made_at"]) < tip):
             newest[(r["market_type"], r["player_id"])] = r
-    closing = [q for q in prices if q["market_type"] in stat_of and q.get("player_id")]
+    closing = {}
+    for q in prices:                                     # ONE line per player x stat: the main line (mid nearest 50%),
+        if q["market_type"] in stat_of and q.get("player_id"):     # so a player with many lines isn't counted many times
+            key = (q["market_type"], q["player_id"])     # (AUDIT-3 F9)
+            if key not in closing or abs(q["mid"] - 0.5) < abs(closing[key]["mid"] - 0.5):
+                closing[key] = q
+    closing = list(closing.values())
     if not closing or not newest:
         return None
     logs = {}
@@ -124,8 +130,9 @@ def score_nba_game(store, game, memo=None):
         if len({q["selection"] for q in mkt}) == 2:
             mh = next(q["mid"] for q in mkt if q["selection"] == game["home_id"])
             ma = next(q["mid"] for q in mkt if q["selection"] == game["away_id"])
-            pm = mh / (mh + ma)
-            market = _ll(pm if home_won else 1 - pm)
+            if mh + ma > 0:                              # two zero mids: no usable book (AUDIT-3 F11)
+                pm = mh / (mh + ma)
+                market = _ll(pm if home_won else 1 - pm)
         out["moneyline"] = {"model": model, "market": market, "p": p, "y": home_won}
         # C13/C25 shadows: model + market at forecast time, 50/50 (moneyline_blend) and 20/80 (moneyline_blend20)
         for name, version in (("moneyline_blend", "market-blend-nba-v1-w50"), ("moneyline_blend20", "market-blend-nba-v1-w20")):

@@ -81,9 +81,13 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
     off, deff, pace, season_of, played, last_day = {}, {}, {}, {}, {}, {}
     league_rate, league_pace = START_RATE, START_PACE
-    out = []
+    out, group_at, seen_rate, seen_pace = [], None, START_RATE, START_PACE
     for g in ordered:
         h, a = g["home_id"], g["away_id"]
+        if g["scheduled_at"] != group_at:
+            # games with the same tip time all see the league averages from BEFORE that time: one game's result
+            # must not reach another game that was played simultaneously (AUDIT-3 F17)
+            group_at, seen_rate, seen_pace = g["scheduled_at"], league_rate, league_pace
         for t in (h, a):
             if t in season_of and season_of[t] != g["season"]:
                 off[t] = off.get(t, 0.0) * params.carry_over
@@ -92,14 +96,14 @@ def replay(games, boxes, params=TotalsParams(), no_update=frozenset(), absences=
                 played[t] = 0
                 if params.roster_weight:
                     change = (season_changes.get((t, g["season"])) or {}).get("delta") or 0.0
-                    off[t] += params.roster_weight * change * 100 / league_pace     # points/game -> per 100 poss
+                    off[t] += params.roster_weight * change * 100 / seen_pace       # points/game -> per 100 poss
             season_of[t] = g["season"]
         boost = {t: 1.0 + params.early_boost * max(0.0, 1.0 - played.get(t, 0) / params.early_games)
                  for t in (h, a)} if params.early_boost else {h: 1.0, a: 1.0}
         edge = 0.0 if g.get("neutral_site") else params.home_edge / 2
-        poss = league_pace + pace.get(h, 0.0) + pace.get(a, 0.0)
-        rate_h = league_rate + off.get(h, 0.0) + deff.get(a, 0.0) + edge
-        rate_a = league_rate + off.get(a, 0.0) + deff.get(h, 0.0) - edge
+        poss = seen_pace + pace.get(h, 0.0) + pace.get(a, 0.0)
+        rate_h = seen_rate + off.get(h, 0.0) + deff.get(a, 0.0) + edge
+        rate_a = seen_rate + off.get(a, 0.0) + deff.get(h, 0.0) - edge
         if params.injury_weight:
             # missing players: fewer expected points; ratings then learn from this adjusted expectation,
             # so a game played without a star doesn't drag the team's rating down

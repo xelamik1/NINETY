@@ -149,23 +149,30 @@ class AIClient:
         if not 1 <= max_tokens <= 4000:
             raise AIError("max_tokens must be 1-4000")
         reserve = worst_case_cost(self.model, messages, max_tokens)
-        spent = month_spend(self.store)
-        if spent + reserve > cap:
-            raise BudgetExceeded(f"monthly AI cap ${cap:.2f} would be passed (spent ${spent:.4f}, "
-                                 f"this call up to ${reserve:.4f}); call refused")
-        if priority == "low":
-            share, today = daily_allowance(self.store, cap)
-            if today + reserve > share:
-                raise BudgetExceeded(f"paced: today's AI share ${share:.4f} is used (${today:.4f}); "
-                                     "low-priority call skipped to keep budget for the rest of the month")
+        # reserve FIRST, then check with the reservation counted: two callers at once both see each other and
+        # refuse, instead of both passing a check made before either reserved (AUDIT-3 F26)
         call_id = "ai:" + uuid.uuid4().hex
         self._log(call_id, "reserved", reserve, role, prompt_hash)
+        spent = month_spend(self.store)
+        refusal = None
+        if spent > cap:
+            refusal = (f"monthly AI cap ${cap:.2f} would be passed (spent ${spent - reserve:.4f}, "
+                       f"this call up to ${reserve:.4f}); call refused")
+        elif priority == "low":
+            share, today = daily_allowance(self.store, cap)
+            if today > share:
+                refusal = (f"paced: today's AI share ${share:.4f} is used (${today - reserve:.4f}); "
+                           "low-priority call skipped to keep budget for the rest of the month")
+        if refusal:
+            self._log(call_id + "#final", "refused", 0.0, role, prompt_hash)       # nothing sent: release it
+            raise BudgetExceeded(refusal)
         body = json.dumps({"model": self.model, "messages": messages, "max_tokens": max_tokens,
                            "temperature": temperature, "response_format": {"type": "json_object"}}).encode()
         headers = {"Authorization": "Bearer " + self._key, "Content-Type": "application/json"}
         started = time.monotonic()
-        status, data = 0, b""
+        status, data, sent = 0, b"", 0
         for attempt in range(2):
+            sent += 1
             status, data = self.transport(self.config["url"], headers, body, TIMEOUT)
             if status == 200 or not (status == 0 or status == 429 or status >= 500):
                 break
@@ -173,7 +180,10 @@ class AIClient:
                 self.sleep(2)
         latency = int((time.monotonic() - started) * 1000)
         if status != 200:
-            self._log(call_id + "#final", "failed", 0.0, role, prompt_hash, latency_ms=latency)
+            # a timeout / dropped connection / 5xx may still have been processed (and billed) by the provider:
+            # keep each such attempt's worst case counted; only a clear refusal (4xx other than 429) is free
+            ambiguous = sent if (status == 0 or status >= 500) else 0
+            self._log(call_id + "#final", "failed", reserve * ambiguous, role, prompt_hash, latency_ms=latency)
             detail = ""
             try:
                 detail = json.loads(data or b"{}").get("error", {}).get("message", "")

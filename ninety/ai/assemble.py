@@ -65,7 +65,8 @@ def assemble(role, sport, market, packet, lessons=(), layer_dir=None):
     system = SEPARATOR.join(body for _, _, body in layers)
     user = "DATA PACKET (frozen; every number you mention must come from here):\n" + \
            json.dumps(packet, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
-    return {"system": system, "user": user, "prompt_hash": sha(system),
+    # prompt_hash names the SYSTEM prompt version (shared by every game); packet_hash names this exact request's data
+    return {"system": system, "user": user, "prompt_hash": sha(system), "packet_hash": sha(user),
             "layers": [(layer, key, sha(body), body) for layer, key, body in layers]}
 
 

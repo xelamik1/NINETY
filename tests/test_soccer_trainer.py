@@ -72,6 +72,22 @@ class SoccerTrainerTest(unittest.TestCase):
         frozen = replay(games, no_update=frozenset(g["game_id"] for g in games))
         self.assertTrue(all(abs(p["home_exp"] - frozen[0]["home_exp"]) < 1e-9 for p in frozen))   # nothing learned
 
+    def test_cup_label_never_restarts_a_calendar_year_club_season(self):
+        # AUDIT-3 F20: an Eliteserien club ("2026") playing the UCL ("2026-27") was shrunk at every switch
+        def game(i, comp, season, home, away, hs, as_):
+            day = datetime(2026, 8, 1, 18, tzinfo=timezone.utc) + timedelta(days=4 * i)
+            return {"game_id": f"g{i}", "league_id": comp, "season": season, "scheduled_at": day.isoformat(),
+                    "home_id": home, "away_id": away, "status": "final", "home_score": hs, "away_score": as_}
+        rows = [("ELITESERIEN", "2026", "bodo", "n1", 3, 0), ("UCL", "2026-27", "bodo", "e1", 2, 0),
+                ("ELITESERIEN", "2026", "n2", "bodo", 0, 3), ("UCL", "2026-27", "e2", "bodo", 0, 2),
+                ("ELITESERIEN", "2026", "bodo", "n3", 1, 1)]
+        mixed = [game(i, *r) for i, r in enumerate(rows)]
+        one_label = [dict(g, season="2026") for g in mixed]
+        self.assertAlmostEqual(replay(mixed)[-1]["home_exp"], replay(one_label)[-1]["home_exp"], places=9)
+        new_season = mixed + [game(9, "ELITESERIEN", "2027", "bodo", "n4", 1, 1)]
+        self.assertNotAlmostEqual(replay(new_season)[-1]["home_exp"],
+                                  replay(new_season[:-1] + [dict(new_season[-1], season="2026")])[-1]["home_exp"], places=6)
+
     def test_too_few(self):
         with self.assertRaises(ValueError):
             st.train(matches()[:100], grid=SMALL)

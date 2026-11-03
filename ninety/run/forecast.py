@@ -22,7 +22,7 @@ from ..models.boxsums import league_log_rows
 from ..models.joint import grid_from
 from ..sports.nba import slate, teams
 from ..store.cache import cached_rows
-from ..times import instant as _instant
+from ..times import Clock, instant as _instant
 
 HORIZONS = ((timedelta(minutes=20), "pregame_t15"), (timedelta(minutes=75), "pregame_t60"),
             (timedelta(hours=4), "pregame_t180"))
@@ -67,8 +67,8 @@ def market_blend(store, game, now, p_home, blend=BLEND):
         if (p["venue"] == "kalshi" and p["market_type"] == "moneyline" and p["yes_bid"] is not None
                 and p["yes_ask"] is not None and p["yes_ask"] - p["yes_bid"] <= 0.10):
             mids[p["selection"]] = (p["yes_bid"] + p["yes_ask"]) / 2
-    if game["home_id"] not in mids or game["away_id"] not in mids:
-        return None
+    if game["home_id"] not in mids or game["away_id"] not in mids or mids[game["home_id"]] + mids[game["away_id"]] <= 0:
+        return None                                  # no usable two-sided book (both mids 0 can't be normalised)
     market = mids[game["home_id"]] / (mids[game["home_id"]] + mids[game["away_id"]])
     w = blend["weight"]
     if store.get("model_versions", {"version_id": blend["version_id"]}) is None:
@@ -152,6 +152,8 @@ def _row(game, packet, chosen, role, horizon, market_type, selection, line, prob
     inputs_hash = _hash({k: v for k, v in inputs.items() if k != "cutoff"})
     # C11b: no horizon in the key: a re-run stores a new row only when WHAT the model saw changed
     key = [game["game_id"], market_type, selection, line, chosen["version_id"], inputs_hash]
+    if role == "shadow_blend":
+        key.append(distribution["market_p_home"])   # a blend also SAW the price: a moved price is a new forecast (AUDIT-3 F3)
     return {"forecast_id": "fc:" + _hash(key)[:32], "run_id": run_id, "game_id": game["game_id"],
             "league_id": game["league_id"], "horizon": horizon, "market_type": market_type, "selection": selection,
             "player_id": None, "line": line, "probability": round(min(max(probability, 0.0), 1.0), 6),
@@ -309,6 +311,7 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
     """Forecast every scheduled game on `day`. Returns (stored rows, refused games).
     explain: new main-line rows get a validated AI explanation (or the template) frozen with them."""
     now = now or datetime.now(timezone.utc)
+    clock = Clock(now)
     games = slate.pull(store, run, day, now=now, standings=False, **({"fetch": fetch} if fetch else {}))
     observations = cached_rows(store, "games", {"league_id": "NBA"})
     log_rows = league_log_rows(store, "NBA")
@@ -335,12 +338,24 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
             from . import reason, value
             published = [{"forecast": r} for r in fresh if r["inputs"]["role"] == "published"
                          and r["market_type"] in ("moneyline", "total", "spread")]
-            for item in value.main_lines(published):
-                item["forecast"].update(reason.explain(store, run, settings, item["forecast"], game,
-                                                       context["dist"], context["win"], context["packet"], now,
-                                                       client=ai_client))
+            try:                # the explanation is optional: a broken prompt file must never stop the numbers (AUDIT-3 F27)
+                for item in value.main_lines(published):
+                    item["forecast"].update(reason.explain(store, run, settings, item["forecast"], game,
+                                                           context["dist"], context["win"], context["packet"], now,
+                                                           client=ai_client))
+            except Exception as exc:                   # noqa: BLE001
+                run.error(f"{game['game_id']}: explanation skipped ({type(exc).__name__}: {str(exc)[:120]})")
         if fresh:
             store_context(store, game, context["packet"])          # the availability those rows saw, once
+        # made_at = when the numbers (and any explanation) were FINISHED; a game that tipped meanwhile gets
+        # nothing (AUDIT-3 F1). cutoff_at stays the moment the inputs were taken.
+        finished = clock()
+        if fresh and finished >= _instant(game["scheduled_at"]):
+            run.error(f"{game['game_id']}: finished after tip-off; not stored")
+            run.count("not_pregame", 1)
+            fresh = []
+        for r in fresh:
+            r["made_at"] = finished.isoformat()
         new = sum(store.insert("forecasts", fresh[i:i + 400]) for i in range(0, len(fresh), 400))
         run.count("forecasts_new", new)
         run.count("forecasts_unchanged", len(rows) - new)

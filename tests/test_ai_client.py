@@ -123,6 +123,29 @@ class ClientTest(unittest.TestCase):
             self.client(transport=t).complete_json(MESSAGES, role="x")
         self.assertEqual(len(t.calls), 2)                  # only one retry
 
+    def test_ambiguous_failure_keeps_worst_case_counted(self):
+        # AUDIT-3 F26: a timeout / 5xx may still have been billed: each attempt's reservation stays counted
+        worst = ai.worst_case_cost("deepseek-chat", MESSAGES, 30)
+        t = FakeTransport((0, b""), (503, b""))
+        with self.assertRaises(ai.AIError):
+            self.client(transport=t).complete_json(MESSAGES, role="x", max_tokens=30)
+        self.assertAlmostEqual(ai.month_spend(self.store), 2 * worst)
+        t = FakeTransport((400, b"{}"))
+        with self.assertRaises(ai.AIError):
+            self.client(transport=t).complete_json(MESSAGES, role="x", max_tokens=30)
+        self.assertAlmostEqual(ai.month_spend(self.store), 2 * worst)      # a clear refusal costs nothing
+
+    def test_reservation_is_counted_in_its_own_check(self):
+        # AUDIT-3 F26: check-then-reserve let two callers both pass; now the call's own reservation is in the check
+        worst = ai.worst_case_cost("deepseek-chat", MESSAGES, 30)
+        self.store.insert("ai_calls", {"call_id": "ai:other", "provider": "deepseek", "model": "deepseek-chat",
+                                       "cost_usd": worst, "status": "reserved"})       # a concurrent caller in flight
+        t = FakeTransport()
+        with self.assertRaises(ai.BudgetExceeded):
+            self.client(cap=worst * 1.5, transport=t).complete_json(MESSAGES, role="x", max_tokens=30)
+        self.assertEqual(t.calls, [])
+        self.assertAlmostEqual(ai.month_spend(self.store), worst)          # the refused call's reservation released
+
     def test_non_json_reply_rejected_and_costed(self):
         t = FakeTransport(reply("not json at all"))
         with self.assertRaises(ai.AIError):

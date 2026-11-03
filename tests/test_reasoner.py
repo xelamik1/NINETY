@@ -79,6 +79,36 @@ class ReasonerTest(unittest.TestCase):
         self.assertEqual(stored["ai_model"], "deepseek-chat")
         self.assertIsNotNone(self.store.get("prompt_versions", {"prompt_hash": stored["prompt_hash"]}))
 
+    def test_made_at_is_when_the_work_finished_and_late_work_is_refused(self):
+        # AUDIT-3 F1: made_at was the run's START; slow work could finish after tip and still look pre-game
+        from datetime import timedelta
+        with mock.patch.object(forecast, "Clock", lambda now: type("C", (), {"__call__": lambda s: now + timedelta(minutes=2)})()):
+            _, rows = self.run_slate(FakeAI())
+        stored = self.store.get("forecasts", {"forecast_id": rows[0]["forecast_id"]})
+        self.assertEqual(stored["made_at"], (CUTOFF + timedelta(minutes=2)).isoformat())
+        self.assertEqual(stored["cutoff_at"], rows[0]["cutoff_at"])
+        late = lambda now: type("C", (), {"__call__": lambda s: forecast._instant(UPCOMING["scheduled_at"])})()
+        self.store.close()
+        self.store = store_with_games()
+        with mock.patch.object(forecast, "Clock", late):
+            run, rows = self.run_slate(FakeAI())
+        self.assertEqual(self.store.select("forecasts"), [])
+        self.assertTrue(any("finished after tip-off" in e for e in run.errors))
+
+    def test_packet_hash_differs_per_forecast(self):
+        _, rows = self.run_slate(FakeAI())
+        hashes = {r["reasoning_json"]["packet_hash"] for r in self.explained(rows)}
+        self.assertEqual(len(hashes), 3)                     # AUDIT-3 F28: one per request's data, not per system prompt
+
+    def test_broken_prompt_setup_never_stops_the_numbers(self):
+        # AUDIT-3 F27: prompt loading ran outside the fallback; a missing layer file aborted the whole slate
+        from ninety.ai import assemble
+        with mock.patch.object(assemble, "assemble", side_effect=FileNotFoundError("layer gone")):
+            run, rows = self.run_slate(FakeAI())
+        self.assertTrue(rows)
+        self.assertEqual(self.explained(rows), [])
+        self.assertTrue(any("explanation skipped" in e for e in run.errors))
+
     def test_invented_number_falls_back_to_template(self):
         run, rows = self.run_slate(FakeAI(invent=True))
         r = self.explained(rows)[0]

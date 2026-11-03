@@ -83,24 +83,34 @@ def replay(games, params=SoccerParams(), no_update=frozenset(), lineups=None, sh
     lineups = lineups or {}
     shots = shots or {}           # C8d: {(game_id, team_id): shots on target}; missing = learn from goals only
     ordered = sorted(games, key=lambda g: (_instant(g["scheduled_at"]), g["game_id"]))
-    att, dfn, season_of, base = {}, {}, {}, {}
+    att, dfn, season_of, season_src, base = {}, {}, {}, {}, {}
     league_of, strength = {}, dict(LEAGUE_STRENGTH_PRIOR)
-    out = []
+    out, group_at, seen_base, seen_strength = [], None, {}, strength
     for g in ordered:
         h, a, comp = g["home_id"], g["away_id"], g["league_id"]
+        if g["scheduled_at"] != group_at:
+            # simultaneous kick-offs all see the competition level and league strengths from BEFORE that time
+            # (AUDIT-3 F17): one match's goals must not reach another match played at the same moment
+            group_at, seen_base, seen_strength = g["scheduled_at"], dict(base), dict(strength)
         if comp not in CUP_COMPETITIONS:
             league_of[h] = league_of[a] = comp           # a club's league = its latest domestic competition
+        cup = comp in CUP_COMPETITIONS
         for t in (h, a):
-            if t in season_of and season_of[t] != g["season"]:
+            # a club's season is its DOMESTIC league's: a calendar-year league ("2026") and a European cup
+            # ("2026-27") alternating must not look like a new season each time (AUDIT-3 F20). Cup labels
+            # count only for a club with no domestic match yet; its first domestic label then just takes over.
+            if cup and season_src.get(t) == "domestic":
+                continue
+            if t in season_of and season_of[t] != g["season"] and not (season_src[t] == "cup" and not cup):
                 att[t] = att.get(t, 0.0) * params.carry_over
                 dfn[t] = dfn.get(t, 0.0) * params.carry_over
-            season_of[t] = g["season"]
-        b = base.get(comp, START_BASE)
+            season_of[t], season_src[t] = g["season"], "cup" if cup else "domestic"
+        b = seen_base.get(comp, START_BASE)
         edge = 0.0 if g.get("neutral_site") else params.home_edge
         lh, la = league_of.get(h), league_of.get(a)
         cross = lh != la or lh is None
-        s_h = strength.get(lh, UNKNOWN_LEAGUE) if cross else 0.0
-        s_a = strength.get(la, UNKNOWN_LEAGUE) if cross else 0.0
+        s_h = seen_strength.get(lh, UNKNOWN_LEAGUE) if cross else 0.0
+        s_a = seen_strength.get(la, UNKNOWN_LEAGUE) if cross else 0.0
         gap_h = att.get(h, 0.0) - dfn.get(a, 0.0) + s_h - s_a
         gap_a = att.get(a, 0.0) - dfn.get(h, 0.0) + s_a - s_h
         if params.lineup_weight:                         # C16: a weakened XI attacks less and concedes more
@@ -126,7 +136,7 @@ def replay(games, params=SoccerParams(), no_update=frozenset(), lineups=None, sh
         dfn[a] = dfn.get(a, 0.0) - params.lr * (gh - lam_h)
         att[a] = att.get(a, 0.0) + params.lr * (ga - lam_a)
         dfn[h] = dfn.get(h, 0.0) - params.lr * (ga - lam_a)
-        base[comp] = b + params.base_lr * ((gh + ga) / 2 - (lam_h + lam_a) / 2)
+        base[comp] = base.get(comp, START_BASE) + params.base_lr * ((gh + ga) / 2 - (lam_h + lam_a) / 2)
         if cross and lh and la:                          # learn league strength only from cross-league games
             surprise = (gh - lam_h) - (ga - lam_a)
             strength[lh] = strength.get(lh, UNKNOWN_LEAGUE) + params.league_lr * surprise

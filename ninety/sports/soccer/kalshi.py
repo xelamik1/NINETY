@@ -13,7 +13,7 @@ Same rules as the NBA module: club codes resolve per competition through clubs.p
 name), a market is `matched` only if date, both clubs and home/away agree with one stored
 game, empty book sides are null, fees null (P3.2/B4 handles Kalshi fees).
 """
-from datetime import datetime, timezone
+from datetime import datetime
 import hashlib
 import json
 import re
@@ -22,6 +22,7 @@ from ...eastern import to_eastern
 from ..nba.kalshi import MONTHS, _price, fetch_open_markets
 from . import clubs
 from ..prices import store_changed
+from ...times import Clock
 
 KINDS = {"GAME": "1x2", "TOTAL": "total", "BTTS": "btts", "SPREAD": "spread",
          "CORNERS": "corners_total"}     # B12: "9+ total corners", whole match INCLUDING extra time (Kalshi rules)
@@ -119,10 +120,11 @@ def snapshot_row(market, competition, games, observed_at):
 
 
 def pull(store, run, competition, day, games, fetch=providers.fetch_json, now=None):
-    observed_at = (now or datetime.now(timezone.utc)).isoformat()
+    clock = Clock(now)              # each series is stamped when ITS response arrived (AUDIT-3 F2)
     rows = []
     for kind, series in series_for(competition).items():
         markets, error = fetch_open_markets(series, fetch)
+        observed_at = clock().isoformat()
         if error:
             run.error(error)
         for market in markets:

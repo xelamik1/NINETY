@@ -43,6 +43,15 @@ class BoxSumsTest(unittest.TestCase):
         for p in ("1", "2", "3", "4"):
             self.store.upsert("players", {"player_id": f"espn:nba:player:{p}", "league_id": "NBA", "name": p})
 
+    def bench(self, team):
+        """DNP lines so a team's box has the full-feed size (boxsums.MIN_LINES)."""
+        rows = []
+        for i in range(boxsums.MIN_LINES):
+            pid = f"{team[-3:]}{i}"
+            self.store.upsert("players", {"player_id": f"espn:nba:player:{pid}", "league_id": "NBA", "name": pid})
+            rows.append(log("g1", pid, team, {}, dnp=True))
+        self.store.insert("player_game_logs", rows)
+
     def tearDown(self):
         self.store.close()
 
@@ -51,6 +60,9 @@ class BoxSumsTest(unittest.TestCase):
         self.store.insert("player_game_logs", [
             log("g1", "1", "nba:team:BOS", full), log("g1", "2", "nba:team:BOS", {k: None for k in full}, dnp=True),
             log("g1", "3", "nba:team:NYK", full), log("g1", "4", "nba:team:NYK", {**full, "oreb": None})])
+        self.assertIsNone(boxsums.team_boxes(self.store)[("g1", "nba:team:BOS")])   # 2 lines = partial feed (F12)
+        self.bench("nba:team:BOS")
+        self.bench("nba:team:NYK")
         boxes = boxsums.team_boxes(self.store)
         self.assertEqual(boxes[("g1", "nba:team:BOS")]["possessions"], 15 - 2 + 3 + 0.44 * 5)
         self.assertIsNone(boxes[("g1", "nba:team:NYK")])      # one missing count -> unavailable, not zero
@@ -60,6 +72,7 @@ class BoxSumsTest(unittest.TestCase):
             log("g1", "1", "nba:team:BOS", {"pts": 10, "fga": 10, "fta": 0, "oreb": 0, "tov": 0}),
             log("g1", "1", "nba:team:BOS", {"pts": 12, "fga": 11, "fta": 0, "oreb": 0, "tov": 0},
                 observed="2026-01-02T00:00:00+00:00")])
+        self.bench("nba:team:BOS")
         self.assertEqual(boxsums.team_boxes(self.store)[("g1", "nba:team:BOS")]["pts"], 12)
 
 

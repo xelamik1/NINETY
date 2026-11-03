@@ -88,7 +88,7 @@ def backup(store, root=ROOT, now=None):
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     manifest = load_manifest(root)
-    summary = {}
+    summary, prune = {}, []
     for name, spec in tables().items():
         entry = manifest["tables"].get(name)
         if spec.rule == "append_only" and "created_at" in spec.columns:
@@ -96,7 +96,12 @@ def backup(store, root=ROOT, now=None):
             since = entry.get("synced_until")
             newer = ("created_at", (_instant(since) - OVERLAP).isoformat()) if since else None
             seen = set()
-            for part in entry["parts"][-2:]:            # the overlap can only reach rows in the newest parts
+            # rows in the overlap window can sit in ANY part written since the window began (AUDIT-3 F29),
+            # not only the newest two: read every such part (at least the last two)
+            window = (_instant(since) - OVERLAP) if since else None
+            recent = [p for i, p in enumerate(entry["parts"])
+                      if i >= len(entry["parts"]) - 2 or (window and _instant(p["at"]) >= window)]
+            for part in recent:
                 seen.update(_key(spec, r) for r in read_rows(root / part["file"]))
             fresh = ([r for r in rows if _key(spec, r) not in seen]
                      for rows in store.pages(name, order_by=spec.primary_key[0], page=PAGE, newer_than=newer))
@@ -112,8 +117,7 @@ def backup(store, root=ROOT, now=None):
             count, _ = _write_rows(root / file, store.pages(name, order_by=order, page=PAGE))
             old = (entry or {}).get("snapshots", [])
             snaps = old + [{"file": file, "rows": count, "at": now.isoformat()}] if count else old
-            for gone in snaps[:-KEEP_SNAPSHOTS]:
-                (root / gone["file"]).unlink(missing_ok=True)
+            prune.extend(gone["file"] for gone in snaps[:-KEEP_SNAPSHOTS])   # deleted only AFTER the new manifest
             snaps = snaps[-KEEP_SNAPSHOTS:]
             entry = {"kind": "snapshot", "snapshots": snaps, "rows": snaps[-1]["rows"] if snaps else 0}
             count = entry["rows"]
@@ -121,6 +125,8 @@ def backup(store, root=ROOT, now=None):
         summary[name] = {"new": count, "rows": entry["rows"], "kind": entry["kind"]}
     manifest["last_backup"] = now.isoformat()
     _save_manifest(root, manifest)
+    for file in prune:      # a crash before this line leaves extra old files, never a manifest naming deleted ones
+        (root / file).unlink(missing_ok=True)
     # files of a backup that crashed before saving its manifest are not part of any backup: remove them
     kept = {f for e in manifest["tables"].values() for f in [p["file"] for p in e.get("parts", []) + e.get("snapshots", [])]}
     for path in root.glob("*/*.jsonl.gz"):

@@ -23,8 +23,9 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import uuid
 from ..eastern import to_eastern
-from ..times import instant as _instant
+from ..times import Clock, instant as _instant
 
 WINDOWS = (9, 12, 15, 18)
 LINEUP_FROM = timedelta(minutes=90)
@@ -34,14 +35,41 @@ SETTLE_AFTER, CATCHUP_AFTER = 6, 7
 PROPS_CLOSE_FROM = timedelta(minutes=20)       # C17: after the T-20 re-forecast (confirmed starters)
 SOCCER_LINEUP_FROM = timedelta(minutes=75)    # = sports/soccer/lineups.LINEUP_FROM
 LOCK_STALE = timedelta(minutes=30)
+MAX_TRIES = 3                                 # a window whose pull keeps logging errors closes after 3 tries
 SOCCER = ("EPL", "LALIGA", "LIGUE1", "BUNDESLIGA", "MLS", "UCL", "UEL", "UECL")
 CATCHUP = (("MLS", "2026"), ("LIGUE1", "2025-26"), ("ELITESERIEN", "2026"))
 HISTORY_ONLY = ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL", "SCOPREM", "GRESL", "ELITESERIEN")
 
 
 class Lock:
+    """One autopilot at a time. The file holds two lines, time and token: the time is a lease the holder refreshes before
+    every job, the token proves ownership, so a run never deletes a lock that a later run took over (AUDIT-3 F25)."""
+
     def __init__(self, path, now):
         self.path, self.now, self.held = Path(path), now, False
+        self.token = uuid.uuid4().hex
+
+    def _started(self):
+        try:
+            text = self.path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        if not text:            # created but not written yet: as old as the file itself, never instantly stale
+            try:
+                return datetime.fromtimestamp(self.path.stat().st_mtime, timezone.utc)
+            except OSError:
+                return None
+        try:
+            return datetime.fromisoformat(text.splitlines()[0])
+        except ValueError:
+            return self.now - LOCK_STALE - timedelta(seconds=1)
+
+    def _owner(self):
+        try:
+            lines = self.path.read_text(encoding="utf-8").strip().splitlines()
+        except OSError:
+            return None
+        return lines[1] if len(lines) > 1 else None
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -50,11 +78,8 @@ class Lock:
                 # create-only: of two ticks starting at the same instant exactly one gets the lock
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
-                try:
-                    started = datetime.fromisoformat(self.path.read_text(encoding="utf-8").strip())
-                except (OSError, ValueError):
-                    started = self.now - LOCK_STALE - timedelta(seconds=1)
-                if self.now - started < LOCK_STALE:
+                started = self._started()
+                if started is not None and self.now - started < LOCK_STALE:
                     return self
                 try:
                     self.path.unlink()              # stale (a crashed run): remove and try once more
@@ -62,13 +87,18 @@ class Lock:
                     pass
                 continue
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(self.now.isoformat())
+                f.write(f"{self.now.isoformat()}\n{self.token}")
             self.held = True
             return self
         return self
 
+    def refresh(self, now):
+        """Renew the lease (called before each job), so a long tick is never mistaken for a crashed one."""
+        if self.held and self._owner() == self.token:
+            self.path.write_text(f"{now.isoformat()}\n{self.token}", encoding="utf-8")
+
     def __exit__(self, *exc):
-        if self.held:
+        if self.held and self._owner() == self.token:     # only OUR lock: never a replacement owner's
             try:
                 self.path.unlink()
             except FileNotFoundError:
@@ -200,8 +230,9 @@ def plan(now, games, done):
     current = [h for h in WINDOWS if et.hour >= h]
     if current:
         key = f"{day}:window:{current[-1]:02d}"
-        if key not in done:
+        if key not in done:                        # each sport retries on its own key (AUDIT-3 F23)
             due.append(("nba_window", key, {}))
+        if key + ":soccer" not in done:
             due.append(("soccer_window", key + ":soccer", {}))
     for g in games:
         if g.get("status") != "scheduled":
@@ -233,10 +264,10 @@ def load_state(path):
         return {"done": {}, "lineups": {}}
 
 
-def save_state(path, state):
+def save_state(path, state, now=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+    cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=14)).isoformat()   # the tick's clock, not the wall
     state["done"] = {k: v for k, v in state["done"].items() if v >= cutoff}      # keep two weeks
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=1, sort_keys=True, default=str), encoding="utf-8")
@@ -250,6 +281,7 @@ def tick(store, run, settings, now=None, root="runtime", actions=None, dry_run=F
     folder = Path(root) / "autopilot"
     state_path = folder / f"{store.backend}-state.json"
     report = []
+    clock = Clock(now)
     with Lock(folder / f"{store.backend}.lock", now) as lock:
         if not lock.held:
             return [("tick", "skipped: another autopilot run is still going")]
@@ -270,6 +302,8 @@ def tick(store, run, settings, now=None, root="runtime", actions=None, dry_run=F
             if dry_run:
                 report.append((job, "due"))
                 continue
+            lock.refresh(clock())
+            errors_before = len(run.errors)
             try:
                 if job == "lineup_poll":
                     saved = state.setdefault("lineups", {}).setdefault(day, {})
@@ -282,16 +316,25 @@ def tick(store, run, settings, now=None, root="runtime", actions=None, dry_run=F
                     actions[job](store, run, extra["day"], now)
                 else:
                     actions[job](store, run, day, now)
+                # a pull that logged errors (provider down, rejected payload) returns normally: retry it on the
+                # next ticks instead of closing the window, at most MAX_TRIES times (AUDIT-3 F22)
+                tries = state.setdefault("tries", {})
+                if key and len(run.errors) > errors_before and tries.get(key, 0) + 1 < MAX_TRIES:
+                    tries[key] = tries.get(key, 0) + 1
+                    report.append((job, "partial: will retry"))
+                    continue
                 if key:
                     state["done"][key] = now.isoformat()
+                    tries.pop(key, None)
                 run.count(f"autopilot_{job}", 1)
-                report.append((job, "ok"))
+                report.append((job, "ok" if len(run.errors) == errors_before else "partial"))
             except Exception as exc:                   # noqa: BLE001
                 run.error(f"autopilot {job} failed ({type(exc).__name__}: {str(exc)[:160]})")
                 report.append((job, "failed"))
         if not dry_run:
             state["lineups"] = {d: v for d, v in state.get("lineups", {}).items() if d >= day}
-            save_state(state_path, state)
+            state["tries"] = {k: v for k, v in state.get("tries", {}).items() if k[:10] >= day}
+            save_state(state_path, state, now)
     return report or [("tick", "nothing due")]
 
 

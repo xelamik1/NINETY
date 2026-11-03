@@ -25,11 +25,10 @@ def team_names(store, ids):
 
 
 def newest_published(store, game_id):
-    latest = {}
-    for f in store.select_all("forecasts", {"game_id": game_id}, order_by="made_at"):
-        if (f["inputs"] or {}).get("role") == "published":
-            latest[(f["market_type"], f["selection"], f["player_id"], f["line"])] = f
-    return list(latest.values())
+    """The game's newest published batch only (same rule as the value screen): a line the latest run dropped
+    must not show an older probability beside newer ones (AUDIT-3 F30)."""
+    from ..run.value import latest_published
+    return latest_published(store, [game_id])
 
 
 def _brief(f):

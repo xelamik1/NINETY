@@ -152,13 +152,13 @@ def season_changes(history, by_game, upcoming=None):
             roster = set(upcoming["roster"].get(team_id) or ())
             if roster:
                 boundary(team_id, game.get("season"), roster)
-    by_season = {}
+    # centre each team's change on the teams whose season had ALREADY started (raw is filled in time order), never
+    # on later openers: a later game must not move an earlier team's number (AUDIT-3 F18)
+    so_far, out = {}, {}
     for (team_id, season), v in raw.items():
-        by_season.setdefault(season, []).append(v["raw_delta"])
-    out = {}
-    for (team_id, season), v in raw.items():
-        mean = sum(by_season[season]) / len(by_season[season])
-        out[(team_id, season)] = {**v, "delta": round(v["raw_delta"] - mean, 3)}
+        seen = so_far.setdefault(season, [])
+        seen.append(v["raw_delta"])
+        out[(team_id, season)] = {**v, "delta": round(v["raw_delta"] - sum(seen) / len(seen), 3)}
     return out
 
 

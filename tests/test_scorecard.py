@@ -77,8 +77,9 @@ class PropsScorecardTest(ScorecardTest):
                     "match_status": "matched", "market_type": "player_points", "selection": "over", "player_id": player,
                     "line": 24.5, "yes_bid": bid, "yes_ask": ask, "no_bid": None, "no_ask": None,
                     "observed_at": (TIP - timedelta(minutes=10)).isoformat()}
+        far = dict(close("c3", "espn:nba:player:1", 0.09, 0.11), line=34.5)   # player 1's second line (F9): not counted
         self.store.insert("price_snapshots", [close("c1", "espn:nba:player:1", 0.59, 0.61),
-                                              close("c2", "espn:nba:player:2", 0.39, 0.41)])
+                                              close("c2", "espn:nba:player:2", 0.39, 0.41), far])
         def log(i, player, pts, dnp=False):
             return {"id": f"l{i}", "game_id": self.game["game_id"], "player_id": player, "team_id": "nba:team:LAL",
                     "starter": True, "did_not_play": dnp, "minutes_seconds": None if dnp else 2000,
@@ -142,6 +143,28 @@ class MarketBlendTest(unittest.TestCase):
             self.assertEqual(detail20["weight_model"], 0.2)
             self.assertEqual(store.get("model_versions", {"version_id": forecast.BLEND20["version_id"]})["params"],
                              {"weight_model": 0.2})
+        finally:
+            store.close()
+
+    def test_moved_price_is_a_new_blend_forecast_and_zero_books_are_refused(self):
+        from ninety.run import forecast
+        game = {"game_id": "espn:nba:game:2", "league_id": "NBA", "home_id": "nba:team:LAL", "away_id": "nba:team:GSW",
+                "scheduled_at": TIP.isoformat()}
+        packet = {"availability": {}, "history": [], "cutoff": TIP.isoformat(), "rest_days": {}, "missing": []}
+        def row(market_p):
+            detail = {"model_p_home": 0.7, "market_p_home": market_p, "weight_model": 0.5}
+            return forecast._row(game, packet, forecast.BLEND, "shadow_blend", "h1", "moneyline", game["home_id"], None,
+                                 0.5 * 0.7 + 0.5 * market_p, None, detail, TIP, "run:x")
+        self.assertNotEqual(row(0.60)["forecast_id"], row(0.64)["forecast_id"])        # AUDIT-3 F3
+        self.assertEqual(row(0.60)["forecast_id"], row(0.60)["forecast_id"])
+        store = LocalStore()
+        try:
+            snap = lambda pid, sel: {"id": pid, "venue": "kalshi", "instrument": pid, "league_id": "NBA", "game_id": game["game_id"],
+                                     "match_status": "matched", "market_type": "moneyline", "selection": sel, "player_id": None,
+                                     "line": None, "yes_bid": 0.0, "yes_ask": 0.0, "no_bid": None, "no_ask": None,
+                                     "observed_at": (TIP - timedelta(hours=2)).isoformat()}
+            store.insert("price_snapshots", [snap("a", game["home_id"]), snap("b", game["away_id"])])
+            self.assertIsNone(forecast.market_blend(store, game, TIP - timedelta(hours=1), 0.8))   # F11: no crash
         finally:
             store.close()
 
