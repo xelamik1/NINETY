@@ -77,8 +77,9 @@ class PropsScorecardTest(ScorecardTest):
                     "match_status": "matched", "market_type": "player_points", "selection": "over", "player_id": player,
                     "line": 24.5, "yes_bid": bid, "yes_ask": ask, "no_bid": None, "no_ask": None,
                     "observed_at": (TIP - timedelta(minutes=10)).isoformat()}
+        far = dict(close("c3", "espn:nba:player:1", 0.09, 0.11), line=34.5)   # player 1's second line (F9): not counted
         self.store.insert("price_snapshots", [close("c1", "espn:nba:player:1", 0.59, 0.61),
-                                              close("c2", "espn:nba:player:2", 0.39, 0.41)])
+                                              close("c2", "espn:nba:player:2", 0.39, 0.41), far])
         def log(i, player, pts, dnp=False):
             return {"id": f"l{i}", "game_id": self.game["game_id"], "player_id": player, "team_id": "nba:team:LAL",
                     "starter": True, "did_not_play": dnp, "minutes_seconds": None if dnp else 2000,

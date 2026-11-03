@@ -205,6 +205,14 @@ class ValueViewTest(unittest.TestCase):
         likely, picks, passes = self.view(as_of=MADE - timedelta(hours=1))
         self.assertEqual((likely, picks, passes), ([], [], []))  # AUDIT-3 F4: the forecast came later
 
+    def test_web_game_page_shows_only_the_newest_batch(self):
+        # AUDIT-3 F30: a line the newest batch no longer forecasts stayed on the web page beside newer lines
+        from ninety.web import data
+        later = MADE + timedelta(hours=1)
+        self.store.insert("forecasts", [fc(1, "total", "over", 0.55, line=220.5),
+                                        dict(fc(2, "total", "over", 0.52, line=222.5, made=later), inputs_hash="h2")])
+        self.assertEqual([f["forecast_id"] for f in data.newest_published(self.store, GAME["game_id"])], ["fc2"])
+
     def test_latest_forecast_per_bet_is_used(self):
         self.store.insert("forecasts", [fc(1, "moneyline", GAME["home_id"], 0.50),
                                         fc(2, "moneyline", GAME["home_id"], 0.65, made=MADE + timedelta(hours=1))])

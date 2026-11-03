@@ -85,7 +85,13 @@ def score_props(store, game, all_rows, prices):
         if (r["market_type"] in stat_of and (r["inputs"] or {}).get("role") == "published"
                 and _instant(r["made_at"]) < tip):
             newest[(r["market_type"], r["player_id"])] = r
-    closing = [q for q in prices if q["market_type"] in stat_of and q.get("player_id")]
+    closing = {}
+    for q in prices:                                     # ONE line per player x stat: the main line (mid nearest 50%),
+        if q["market_type"] in stat_of and q.get("player_id"):     # so a player with many lines isn't counted many times
+            key = (q["market_type"], q["player_id"])     # (AUDIT-3 F9)
+            if key not in closing or abs(q["mid"] - 0.5) < abs(closing[key]["mid"] - 0.5):
+                closing[key] = q
+    closing = list(closing.values())
     if not closing or not newest:
         return None
     logs = {}
