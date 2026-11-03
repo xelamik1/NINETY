@@ -22,7 +22,7 @@ from ..models.boxsums import league_log_rows
 from ..models.joint import grid_from
 from ..sports.nba import slate, teams
 from ..store.cache import cached_rows
-from ..times import instant as _instant
+from ..times import Clock, instant as _instant
 
 HORIZONS = ((timedelta(minutes=20), "pregame_t15"), (timedelta(minutes=75), "pregame_t60"),
             (timedelta(hours=4), "pregame_t180"))
@@ -311,6 +311,7 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
     """Forecast every scheduled game on `day`. Returns (stored rows, refused games).
     explain: new main-line rows get a validated AI explanation (or the template) frozen with them."""
     now = now or datetime.now(timezone.utc)
+    clock = Clock(now)
     games = slate.pull(store, run, day, now=now, standings=False, **({"fetch": fetch} if fetch else {}))
     observations = cached_rows(store, "games", {"league_id": "NBA"})
     log_rows = league_log_rows(store, "NBA")
@@ -346,6 +347,15 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
                 run.error(f"{game['game_id']}: explanation skipped ({type(exc).__name__}: {str(exc)[:120]})")
         if fresh:
             store_context(store, game, context["packet"])          # the availability those rows saw, once
+        # made_at = when the numbers (and any explanation) were FINISHED; a game that tipped meanwhile gets
+        # nothing (AUDIT-3 F1). cutoff_at stays the moment the inputs were taken.
+        finished = clock()
+        if fresh and finished >= _instant(game["scheduled_at"]):
+            run.error(f"{game['game_id']}: finished after tip-off; not stored")
+            run.count("not_pregame", 1)
+            fresh = []
+        for r in fresh:
+            r["made_at"] = finished.isoformat()
         new = sum(store.insert("forecasts", fresh[i:i + 400]) for i in range(0, len(fresh), 400))
         run.count("forecasts_new", new)
         run.count("forecasts_unchanged", len(rows) - new)

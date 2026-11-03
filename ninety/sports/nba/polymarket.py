@@ -12,14 +12,14 @@ Rules kept here:
 - Book prices: best bid/offer with quantity > 0. An empty side is null, not 0.
 - 404 = this game is not listed on Polymarket US. Counted, nothing stored.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 import hashlib
 import json
 from ... import providers
 from ...eastern import to_eastern
 from . import teams
 from ..prices import store_changed
-from ...times import instant as _instant
+from ...times import Clock, instant as _instant
 
 BASE = "https://gateway.polymarket.us/v1/"
 MAX_START_GAP = timedelta(hours=3)
@@ -94,7 +94,7 @@ def snapshot_row(market, book, game, observed_at):
 
 def pull(store, run, games, fetch=providers.fetch_json, now=None):
     """Snapshot the Polymarket US game market for each stored scheduled/live game."""
-    observed_at = (now or datetime.now(timezone.utc)).isoformat()
+    clock = Clock(now)              # each book is stamped when ITS response arrived (AUDIT-3 F2)
     rows = []
     for game in [g for g in games if g["status"] in ("scheduled", "live", "delayed")]:
         slug = slug_for(game)
@@ -110,7 +110,7 @@ def pull(store, run, games, fetch=providers.fetch_json, now=None):
             run.error(f"polymarket {slug} book: {book['status']} ({book['error_code']})")
             continue
         try:
-            rows.append(snapshot_row(response["body"]["market"], book["body"], game, observed_at))
+            rows.append(snapshot_row(response["body"]["market"], book["body"], game, clock().isoformat()))
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             run.error(f"polymarket {slug}: rejected ({exc})")
     if rows:

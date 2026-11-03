@@ -17,7 +17,7 @@ from ..models import plugins
 from ..models.soccer import SoccerGrid
 from ..sports.soccer import slate
 from .forecast import ensure_registered, horizon_for
-from ..times import instant as _instant
+from ..times import Clock, instant as _instant
 
 STANDARD_TOTALS = (1.5, 2.5, 3.5)
 
@@ -140,6 +140,7 @@ def run_slate(store, run, competition, day, now=None, fetch=None, settings=None,
 def forecast_games(store, run, games, now, settings=None, explain=True, ai_client=None):
     """Freeze forecasts for already-stored matches (no slate pull). -> (rows, refused). Used by run_slate
     and by the autopilot right after a starting XI is published (C16)."""
+    clock = Clock(now)
     observations = all_observations(store)
     xi_history = soccer_lineup.read_history(soccer_lineup.history_path(settings)) if settings is not None else {}
     all_rows, refused = [], []
@@ -162,6 +163,15 @@ def forecast_games(store, run, games, now, settings=None, explain=True, ai_clien
                                                                   client=ai_client))
             except Exception as exc:                   # noqa: BLE001
                 run.error(f"{game['game_id']}: explanation skipped ({type(exc).__name__}: {str(exc)[:120]})")
+        # made_at = when the numbers (and any explanation) were FINISHED; a game that tipped meanwhile gets
+        # nothing (AUDIT-3 F1). cutoff_at stays the moment the inputs were taken.
+        finished = clock()
+        if fresh and finished >= _instant(game["scheduled_at"]):
+            run.error(f"{game['game_id']}: finished after tip-off; not stored")
+            run.count("not_pregame", 1)
+            fresh = []
+        for r in fresh:
+            r["made_at"] = finished.isoformat()
         new = store.insert("forecasts", fresh) if fresh else 0
         run.count("forecasts_new", new)
         run.count("forecasts_unchanged", len(rows) - new)

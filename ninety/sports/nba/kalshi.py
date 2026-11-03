@@ -17,7 +17,7 @@ Rules kept here:
 - A book side with zero size has no order: its price is stored as null, not 0.
 - Fees are not known from this feed and stay null (P3.2 models Kalshi fees).
 """
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 import hashlib
 import json
 import re
@@ -26,6 +26,7 @@ from ... import providers
 from ...eastern import to_eastern
 from . import teams
 from ..prices import store_changed
+from ...times import Clock
 
 BASE = "https://external-api.kalshi.com/trade-api/v2/markets?"
 SERIES = {"KXNBAGAME": "moneyline", "KXNBATOTAL": "total", "KXNBASPREAD": "spread",
@@ -166,10 +167,11 @@ def fetch_open_markets(series, fetch):
 
 def pull(store, run, day, games, fetch=providers.fetch_json, now=None):
     """Snapshot every open NBA game/total/spread market dated `day`. Returns stored rows."""
-    observed_at = (now or datetime.now(timezone.utc)).isoformat()
+    clock = Clock(now)              # each series is stamped when ITS response arrived (AUDIT-3 F2)
     rows = []
     for series in SERIES:
         markets, error = fetch_open_markets(series, fetch)
+        observed_at = clock().isoformat()
         if error:
             run.error(error)
         for market in markets:
