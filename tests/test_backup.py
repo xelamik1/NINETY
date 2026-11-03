@@ -56,6 +56,17 @@ class BackupTest(unittest.TestCase):
         names = {r["name"] for r in backup.read_rows(self.root / snaps[-1]["file"])}
         self.assertIn(f"Boston {backup.KEEP_SNAPSHOTS + 1}", names)       # newest copy has the newest name
 
+    def test_crash_before_manifest_never_deletes_files_it_names(self):
+        # AUDIT-3 F29: old snapshots were deleted BEFORE the new manifest was saved
+        from unittest import mock
+        for k in range(backup.KEEP_SNAPSHOTS):
+            backup.backup(self.store, self.root, now=NOW + timedelta(days=k))
+        with mock.patch.object(backup, "_save_manifest", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                backup.backup(self.store, self.root, now=NOW + timedelta(days=9))
+        for snap in backup.load_manifest(self.root)["tables"]["teams"]["snapshots"]:
+            self.assertTrue((self.root / snap["file"]).exists())
+
     def test_restore_drill_round_trip(self):
         for start in range(0, 1200, 400):                                   # > one page
             self.store.insert("games", [game(i, NOW - timedelta(hours=i)) for i in range(start, start + 400)])

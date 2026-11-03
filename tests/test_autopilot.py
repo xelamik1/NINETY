@@ -133,6 +133,25 @@ class AutopilotTest(unittest.TestCase):
             self.assertEqual((first.held, second.held), (True, False))
         self.assertFalse(path.exists())
 
+    def test_lock_never_removes_a_replacement_owners_lock(self):
+        # AUDIT-3 F25: a run whose lease went stale must not delete the lock a newer run took over
+        path = autopilot.Path(self.root) / "autopilot" / "own.lock"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        old = autopilot.Lock(path, et(9))
+        old.__enter__()
+        newer = autopilot.Lock(path, et(10))                    # 60 min later: old lease is stale, newer takes over
+        newer.__enter__()
+        self.assertTrue(newer.held)
+        old.__exit__(None, None, None)
+        self.assertTrue(path.exists())                          # still the newer run's lock
+        newer.refresh(et(10, 20))
+        self.assertTrue(path.read_text(encoding="utf-8").startswith(et(10, 20).isoformat()))
+        newer.__exit__(None, None, None)
+        self.assertFalse(path.exists())
+        path.write_text("", encoding="utf-8")                   # created, not written yet: not instantly stale
+        with autopilot.Lock(path, autopilot.datetime.now(autopilot.timezone.utc)) as third:
+            self.assertFalse(third.held)
+
     def test_dry_run_changes_nothing(self):
         rec = Recorder()
         report = self.tick(TIP - timedelta(minutes=50), rec, dry_run=True)

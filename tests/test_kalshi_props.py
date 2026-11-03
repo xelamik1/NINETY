@@ -52,6 +52,10 @@ class KalshiPropsTest(unittest.TestCase):
              "inputs": {"model_status": "champion", "p_play": 0.9, "role": "published"},
              "distribution": {"start": 10, "probs": [0.25, 0.25, 0.25, 0.25]}}            # 10..13 equally likely
         self.assertAlmostEqual(kalshi_props.prob_over(f, 11.5), 0.5)      # DNP settles at fair price: p_play not applied
+        self.assertEqual(kalshi_props.prob_over(f, 13.5), 0.0)            # trimmed tail (< 1e-6): really ~0
+        capped = dict(f, distribution={"start": 13, "probs": [0.5, 0.5], "stat": "fg3m"})      # 14 = "14 or more"
+        self.assertIsNone(kalshi_props.prob_over(dict(capped, distribution={**capped["distribution"], "start": 14}), 15.5))
+        self.assertAlmostEqual(kalshi_props.prob_over(capped, 13.5), 0.5)     # AUDIT-3 F21: below the cap still exact
         quote = {"game_id": GAME["game_id"], "market_type": "player_points", "player_id": "espn:nba:player:1",
                  "line": 11.5, "instrument": "T", "yes_ask": 0.42, "yes_bid": 0.40, "no_ask": 0.60, "no_bid": 0.58}
         items = value.prop_items([f], [quote])

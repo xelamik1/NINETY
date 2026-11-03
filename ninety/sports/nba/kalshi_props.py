@@ -90,6 +90,10 @@ def prob_over(forecast, line):
     if "probs" not in d:
         return None
     start, probs = d["start"], d["probs"]
+    from ...models.props import MAX_COUNT
+    last = start + len(probs) - 1
+    if last >= MAX_COUNT.get(d.get("stat"), float("inf")) and line >= last:
+        return None         # the model's top bucket holds "cap or more" (tail folded in): above it we can't tell (F21)
     over = sum(p for i, p in enumerate(probs) if start + i > line)
     total = sum(probs) or 1.0
     return over / total

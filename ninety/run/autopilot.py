@@ -23,8 +23,9 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import uuid
 from ..eastern import to_eastern
-from ..times import instant as _instant
+from ..times import Clock, instant as _instant
 
 WINDOWS = (9, 12, 15, 18)
 LINEUP_FROM = timedelta(minutes=90)
@@ -41,8 +42,34 @@ HISTORY_ONLY = ("SERIEA", "PRIMEIRA", "EREDIVISIE", "BELPRO", "SUPERLIG", "AUTBL
 
 
 class Lock:
+    """One autopilot at a time. The file holds two lines, time and token: the time is a lease the holder refreshes before
+    every job, the token proves ownership, so a run never deletes a lock that a later run took over (AUDIT-3 F25)."""
+
     def __init__(self, path, now):
         self.path, self.now, self.held = Path(path), now, False
+        self.token = uuid.uuid4().hex
+
+    def _started(self):
+        try:
+            text = self.path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        if not text:            # created but not written yet: as old as the file itself, never instantly stale
+            try:
+                return datetime.fromtimestamp(self.path.stat().st_mtime, timezone.utc)
+            except OSError:
+                return None
+        try:
+            return datetime.fromisoformat(text.splitlines()[0])
+        except ValueError:
+            return self.now - LOCK_STALE - timedelta(seconds=1)
+
+    def _owner(self):
+        try:
+            lines = self.path.read_text(encoding="utf-8").strip().splitlines()
+        except OSError:
+            return None
+        return lines[1] if len(lines) > 1 else None
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -51,11 +78,8 @@ class Lock:
                 # create-only: of two ticks starting at the same instant exactly one gets the lock
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
-                try:
-                    started = datetime.fromisoformat(self.path.read_text(encoding="utf-8").strip())
-                except (OSError, ValueError):
-                    started = self.now - LOCK_STALE - timedelta(seconds=1)
-                if self.now - started < LOCK_STALE:
+                started = self._started()
+                if started is not None and self.now - started < LOCK_STALE:
                     return self
                 try:
                     self.path.unlink()              # stale (a crashed run): remove and try once more
@@ -63,13 +87,18 @@ class Lock:
                     pass
                 continue
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(self.now.isoformat())
+                f.write(f"{self.now.isoformat()}\n{self.token}")
             self.held = True
             return self
         return self
 
+    def refresh(self, now):
+        """Renew the lease (called before each job), so a long tick is never mistaken for a crashed one."""
+        if self.held and self._owner() == self.token:
+            self.path.write_text(f"{now.isoformat()}\n{self.token}", encoding="utf-8")
+
     def __exit__(self, *exc):
-        if self.held:
+        if self.held and self._owner() == self.token:     # only OUR lock: never a replacement owner's
             try:
                 self.path.unlink()
             except FileNotFoundError:
@@ -252,6 +281,7 @@ def tick(store, run, settings, now=None, root="runtime", actions=None, dry_run=F
     folder = Path(root) / "autopilot"
     state_path = folder / f"{store.backend}-state.json"
     report = []
+    clock = Clock(now)
     with Lock(folder / f"{store.backend}.lock", now) as lock:
         if not lock.held:
             return [("tick", "skipped: another autopilot run is still going")]
@@ -272,6 +302,7 @@ def tick(store, run, settings, now=None, root="runtime", actions=None, dry_run=F
             if dry_run:
                 report.append((job, "due"))
                 continue
+            lock.refresh(clock())
             errors_before = len(run.errors)
             try:
                 if job == "lineup_poll":
