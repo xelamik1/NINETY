@@ -17,8 +17,8 @@ GAMES = [{"game_id": "g1", "status": "scheduled", "scheduled_at": TIP.isoformat(
 
 
 class Recorder:
-    def __init__(self, games=GAMES, fail=()):
-        self.games, self.fail, self.calls = games, set(fail), []
+    def __init__(self, games=GAMES, fail=(), logs=()):
+        self.games, self.fail, self.logs, self.calls = games, set(fail), set(logs), []
 
     def actions(self):
         def make(name):
@@ -26,6 +26,8 @@ class Recorder:
                 self.calls.append((name, day))
                 if name in self.fail:
                     raise RuntimeError("boom")
+                if name in self.logs:
+                    run.error(f"{name}: provider down")     # pulls log errors and return normally
                 return self.games if name == "todays_games" else None
             return job
         return {name: make(name) for name in ("nba_window", "soccer_window", "lineup_poll", "reforecast",
@@ -60,6 +62,24 @@ class AutopilotTest(unittest.TestCase):
         self.assertEqual(rec.jobs().count("soccer_window"), 1)
         self.tick(et(12, 1), rec)
         self.assertEqual(rec.jobs().count("nba_window"), 2)
+
+    def test_soccer_window_retries_on_its_own_key(self):
+        # AUDIT-3 F23: a failed soccer window was never retried once the NBA window had succeeded
+        rec = Recorder(games=[], fail=("soccer_window",))
+        self.tick(et(9, 5), rec)
+        rec.fail = set()
+        self.tick(et(9, 20), rec)
+        self.assertEqual((rec.jobs().count("nba_window"), rec.jobs().count("soccer_window")), (1, 2))
+
+    def test_pull_that_logged_errors_retries_then_closes(self):
+        # AUDIT-3 F22: a provider failure is logged and returns normally; the window stays open (max 3 tries)
+        rec = Recorder(games=[], logs=("nba_window",))
+        report = self.tick(et(9, 5), rec)
+        self.assertIn(("nba_window", "partial: will retry"), report)
+        for minute in (20, 35, 50, 55):
+            self.tick(et(9, minute), rec)
+        self.assertEqual(rec.jobs().count("nba_window"), autopilot.MAX_TRIES)
+        self.assertEqual(rec.jobs().count("soccer_window"), 1)
 
     def test_settle_and_catchup_once_per_day_for_yesterday(self):
         rec = Recorder(games=[])
