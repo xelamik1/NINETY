@@ -79,6 +79,20 @@ class ReasonerTest(unittest.TestCase):
         self.assertEqual(stored["ai_model"], "deepseek-chat")
         self.assertIsNotNone(self.store.get("prompt_versions", {"prompt_hash": stored["prompt_hash"]}))
 
+    def test_packet_hash_differs_per_forecast(self):
+        _, rows = self.run_slate(FakeAI())
+        hashes = {r["reasoning_json"]["packet_hash"] for r in self.explained(rows)}
+        self.assertEqual(len(hashes), 3)                     # AUDIT-3 F28: one per request's data, not per system prompt
+
+    def test_broken_prompt_setup_never_stops_the_numbers(self):
+        # AUDIT-3 F27: prompt loading ran outside the fallback; a missing layer file aborted the whole slate
+        from ninety.ai import assemble
+        with mock.patch.object(assemble, "assemble", side_effect=FileNotFoundError("layer gone")):
+            run, rows = self.run_slate(FakeAI())
+        self.assertTrue(rows)
+        self.assertEqual(self.explained(rows), [])
+        self.assertTrue(any("explanation skipped" in e for e in run.errors))
+
     def test_invented_number_falls_back_to_template(self):
         run, rows = self.run_slate(FakeAI(invent=True))
         r = self.explained(rows)[0]

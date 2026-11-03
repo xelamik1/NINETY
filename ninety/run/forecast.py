@@ -337,10 +337,13 @@ def run_slate(store, run, day, now=None, fetch=None, settings=None, explain=True
             from . import reason, value
             published = [{"forecast": r} for r in fresh if r["inputs"]["role"] == "published"
                          and r["market_type"] in ("moneyline", "total", "spread")]
-            for item in value.main_lines(published):
-                item["forecast"].update(reason.explain(store, run, settings, item["forecast"], game,
-                                                       context["dist"], context["win"], context["packet"], now,
-                                                       client=ai_client))
+            try:                # the explanation is optional: a broken prompt file must never stop the numbers (AUDIT-3 F27)
+                for item in value.main_lines(published):
+                    item["forecast"].update(reason.explain(store, run, settings, item["forecast"], game,
+                                                           context["dist"], context["win"], context["packet"], now,
+                                                           client=ai_client))
+            except Exception as exc:                   # noqa: BLE001
+                run.error(f"{game['game_id']}: explanation skipped ({type(exc).__name__}: {str(exc)[:120]})")
         if fresh:
             store_context(store, game, context["packet"])          # the availability those rows saw, once
         new = sum(store.insert("forecasts", fresh[i:i + 400]) for i in range(0, len(fresh), 400))

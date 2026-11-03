@@ -154,11 +154,14 @@ def forecast_games(store, run, games, now, settings=None, explain=True, ai_clien
         fresh = [r for r in rows if r["forecast_id"] not in known]
         if explain and fresh:
             from . import reason_soccer, value
-            names = {t["team_id"]: t["name"] for t in store.get_many("teams", [game["home_id"], game["away_id"]]).values()}
-            for item in value.main_lines([{"forecast": r} for r in fresh]):
-                item["forecast"].update(reason_soccer.explain(store, run, settings, item["forecast"], game, context["grid"],
-                                                              context["home_mean"], context["away_mean"], names, now,
-                                                              client=ai_client))
+            try:                # the explanation is optional: a broken prompt file must never stop the numbers (AUDIT-3 F27)
+                names = {t["team_id"]: t["name"] for t in store.get_many("teams", [game["home_id"], game["away_id"]]).values()}
+                for item in value.main_lines([{"forecast": r} for r in fresh]):
+                    item["forecast"].update(reason_soccer.explain(store, run, settings, item["forecast"], game, context["grid"],
+                                                                  context["home_mean"], context["away_mean"], names, now,
+                                                                  client=ai_client))
+            except Exception as exc:                   # noqa: BLE001
+                run.error(f"{game['game_id']}: explanation skipped ({type(exc).__name__}: {str(exc)[:120]})")
         new = store.insert("forecasts", fresh) if fresh else 0
         run.count("forecasts_new", new)
         run.count("forecasts_unchanged", len(rows) - new)

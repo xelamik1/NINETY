@@ -130,7 +130,7 @@ def explain(store, run, settings, row, game, dist, win, packet, now, client=None
     else:
         run.count("explanations_ai", 1)
     return {"reasoning": output["summary"],
-            "reasoning_json": {"source": source, "errors": errors, "output": output, "lessons": [l["lesson_id"] for l in lessons],
+            "reasoning_json": {"source": source, "errors": errors, "packet_hash": assembled["packet_hash"], "output": output, "lessons": [l["lesson_id"] for l in lessons],
                                **({"audit": audit} if audit else {})},
             "prompt_hash": assembled["prompt_hash"], "ai_model": model}
 

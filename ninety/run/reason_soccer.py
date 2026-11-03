@@ -86,5 +86,5 @@ def explain(store, run, settings, row, game, grid, home_mean, away_mean, names, 
     else:
         run.count("explanations_ai", 1)
     return {"reasoning": output["summary"],
-            "reasoning_json": {"source": source, "errors": errors, "output": output, "lessons": [l["lesson_id"] for l in lessons]},
+            "reasoning_json": {"source": source, "errors": errors, "packet_hash": assembled["packet_hash"], "output": output, "lessons": [l["lesson_id"] for l in lessons]},
             "prompt_hash": assembled["prompt_hash"], "ai_model": model}
