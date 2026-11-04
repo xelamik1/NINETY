@@ -41,6 +41,9 @@ class RunSeasonTest(unittest.TestCase):
             fetch("scoreboard " + day)
             kind = days.get(day, "final")
             outcome["scoreboard_ok"] = kind != "fail"
+            if kind == "partial":                                    # one event unreadable, none accepted (F24)
+                outcome["skipped"] = 1
+                return []
             if kind in ("empty", "fail"):
                 return []
             return [{"game_id": f"g-{day}", "status": kind}]
@@ -71,6 +74,14 @@ class RunSeasonTest(unittest.TestCase):
         self.assertTrue(result["complete"])
         self.assertEqual(result["games"], 3)
         self.assertNotIn("scoreboard 2024-08-16", calls)          # done days skipped on resume
+
+    def test_partially_parsed_day_is_retried_until_old(self):
+        from datetime import datetime, timezone
+        self.run_backfill({"2024-08-16": "partial"}, now=datetime(2024, 8, 20, tzinfo=timezone.utc))
+        self.assertNotIn("2024-08-16", self.progress()["done"])         # AUDIT-3 F24: not closed as complete
+        self.run_backfill({"2024-08-16": "partial"}, now=datetime(2024, 9, 30, tzinfo=timezone.utc))
+        self.assertEqual(self.progress()["done"]["2024-08-16"]["skipped_events"], 1)
+        self.assertTrue(any("unreadable or unmatched" in e for e in self.run_errors))
 
     def test_empty_day_done_failed_and_unfinished_retried(self):
         run, result, _ = self.run_backfill({"2024-08-16": "empty", "2024-08-17": "fail", "2024-08-24": "scheduled"})

@@ -125,6 +125,15 @@ def context_of(packet):
     return "ctx:" + _hash(stable)[:24], stable
 
 
+def boxes_fingerprint(packet):
+    """AUDIT-3 F3b: the totals model also reads team box scores; a corrected box is a different input.
+    Hashed once per packet (it covers the whole league's boxes known by the cutoff)."""
+    if "boxes_fingerprint" not in packet:
+        boxes = packet.get("boxes") or {}
+        packet["boxes_fingerprint"] = _hash(sorted((list(k), v) for k, v in boxes.items()))[:16]
+    return packet["boxes_fingerprint"]
+
+
 def compact_inputs(packet, chosen, role):
     history = packet["history"]
     context_id, stable = context_of(packet)
@@ -132,6 +141,7 @@ def compact_inputs(packet, chosen, role):
             "cutoff": packet["cutoff"], "history_games": len(history),
             "history_last_game": history[-1]["game_id"] if history else None,
             "history_fingerprint": _hash([(g["game_id"], g["home_score"], g["away_score"]) for g in history])[:16],
+            "boxes_fingerprint": boxes_fingerprint(packet),
             "context_id": context_id, "starters_seen": {t: v["starters"] for t, v in stable.items()},
             "rest_days": packet["rest_days"], "neutral_site": packet.get("neutral_site")}
 

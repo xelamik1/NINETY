@@ -1,5 +1,9 @@
 {
 "header": {
+"id": "401878771",
+"league": {
+"slug": "eng.1"
+},
 "competitions": [
 {
 "competitors": [
@@ -15,7 +19,14 @@
 "id": "363"
 }
 }
-]
+],
+"date": "2026-10-17T11:30Z",
+"status": {
+"type": {
+"name": "STATUS_FULL_TIME",
+"completed": true
+}
+}
 }
 ]
 },

@@ -66,6 +66,26 @@ class ParseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             logs_of(game=dict(GAME, status="live"))
 
+    def test_summary_must_be_this_event(self):
+        # AUDIT-3 F14: same two clubs is not enough (they meet twice a season, and in cups)
+        bad = []
+        for change in ("id", "league", "date", "status"):
+            body = copy.deepcopy(SUMMARY)
+            if change == "id":
+                body["header"]["id"] = "401878999"
+            elif change == "league":
+                body["header"]["league"]["slug"] = "eng.league_cup"
+            elif change == "date":
+                body["header"]["competitions"][0]["date"] = "2027-02-20T15:00Z"
+            else:
+                body["header"]["competitions"][0]["status"]["type"]["completed"] = False
+            with self.assertRaises(ValueError, msg=change):
+                logs_of(body)
+            bad.append(change)
+        self.assertEqual(len(bad), 4)
+        with self.assertRaises(ValueError):
+            boxscore.check_match(SUMMARY, dict(GAME, league_id="UCL"))
+
 
 class PullTest(unittest.TestCase):
     def test_store_and_rerun(self):

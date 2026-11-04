@@ -116,6 +116,20 @@ class SoccerSlateTest(unittest.TestCase):
         self.assertEqual(len(games), 3)
         self.assertTrue(any("unmatched club" in e for e in run.errors))
 
+    def test_unreadable_or_unmatched_events_mark_the_day_partial(self):
+        board = copy.deepcopy(UCL)
+        board["events"][0]["competitions"][0]["competitors"][0]["team"]["id"] = "not-an-id"
+        del board["events"][1]["competitions"]
+        outcome = {}
+        with RunLog(self.store, "pull-slate", {}) as run:
+            slate.pull(self.store, run, "UCL", "2026-02-25", fetch=fetcher(scoreboard=board), now=NOW,
+                       standings=False, outcome=outcome)
+        self.assertEqual(outcome, {"scoreboard_ok": True, "skipped": 2})      # AUDIT-3 F24
+        outcome = {}
+        with RunLog(self.store, "pull-slate", {}) as run:
+            slate.pull(self.store, run, "UCL", "2026-02-25", fetch=fetcher(), now=NOW, standings=False, outcome=outcome)
+        self.assertEqual(outcome["skipped"], 0)
+
     def test_standings(self):
         run, _ = self.pull(competition="EPL", day="2026-10-17", fetch=fetcher(scoreboard={"events": []}), standings=True)
         self.assertEqual(run.counts["records_new"], 20)

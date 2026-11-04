@@ -86,6 +86,17 @@ class RunSlateTest(unittest.TestCase):
         self.assertEqual(r["inputs"]["context_id"], contexts[0]["context_id"])
         self.assertIn(UPCOMING["home_id"], r["inputs"]["starters_seen"])
 
+    def test_box_score_inputs_are_fingerprinted(self):
+        # AUDIT-3 F3b: a corrected box score is a different input even when the final score is the same
+        base = {"history": [], "cutoff": "x", "availability": {}, "rest_days": {}}
+        chosen = {"version_id": "v", "status": "champion"}
+        one = dict(base, boxes={("g1", "t1"): {"pts": 100, "possessions": 98.0}})
+        two = dict(base, boxes={("g1", "t1"): {"pts": 100, "possessions": 101.5}})
+        self.assertNotEqual(forecast.compact_inputs(one, chosen, "published")["boxes_fingerprint"],
+                            forecast.compact_inputs(two, chosen, "published")["boxes_fingerprint"])
+        self.assertEqual(forecast.compact_inputs(dict(base, boxes={("g1", "t1"): None}), chosen, "published")
+                         ["boxes_fingerprint"], forecast.boxes_fingerprint(dict(base, boxes={("g1", "t1"): None})))
+
     def test_horizon_buckets(self):
         self.assertEqual(forecast.horizon_for(timedelta(minutes=10)), "pregame_t15")
         self.assertEqual(forecast.horizon_for(timedelta(minutes=60)), "pregame_t60")
