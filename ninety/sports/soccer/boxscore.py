@@ -13,7 +13,7 @@ Rules kept here (same spirit as the NBA box scores):
 - Unused substitutes are kept with did_not_play = true (they were in the squad, played 0).
 - Re-pulling an unchanged match writes nothing; corrections add rows (append-only).
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from ... import providers
@@ -60,14 +60,35 @@ def _num(value):
     return int(v) if v == int(v) else v
 
 
+def check_match(summary, game):
+    """AUDIT-3 F14: raise ValueError unless the summary is THIS stored match: same ESPN event id, same clubs,
+    and (when the response says) same competition, kickoff within a day, and finished."""
+    header = summary["header"]
+    comp = header["competitions"][0]
+    event_id = game["game_id"].rsplit(":", 1)[-1]
+    if str(header.get("id") or comp.get("id") or "") != event_id:
+        raise ValueError("summary is a different event")
+    sides = {c["homeAway"]: clubs.resolve_espn(c["team"]["id"]) for c in comp["competitors"]}
+    if sides.get("home") != game["home_id"] or sides.get("away") != game["away_id"]:
+        raise ValueError("summary is a different match")
+    slug = (header.get("league") or {}).get("slug")
+    if slug and game.get("league_id") in clubs.ESPN_CODES and slug != clubs.ESPN_CODES[game["league_id"]]:
+        raise ValueError("summary is a different competition")
+    if comp.get("date") and game.get("scheduled_at"):
+        gap = abs(datetime.fromisoformat(providers.timestamp(comp["date"]))
+                  - datetime.fromisoformat(str(game["scheduled_at"]).replace("Z", "+00:00")))
+        if gap > timedelta(hours=36):
+            raise ValueError("summary kickoff is a different date")
+    status = (comp.get("status") or {}).get("type") or {}
+    if status and status.get("completed") is not True:
+        raise ValueError("summary says the match is not finished")
+
+
 def parse(summary, game, observed_at):
     """-> (player rows, log rows, problems). Raises ValueError if it isn't the stored, finished match."""
     if game["status"] != "final":
         raise ValueError("match is not final")
-    comp = summary["header"]["competitions"][0]
-    sides = {c["homeAway"]: clubs.resolve_espn(c["team"]["id"]) for c in comp["competitors"]}
-    if sides.get("home") != game["home_id"] or sides.get("away") != game["away_id"]:
-        raise ValueError("summary is a different match")
+    check_match(summary, game)
     extra = bool((game.get("raw") or {}).get("extra_time"))
     sub_in, sub_out, sent_off, end = event_minutes(summary, extra)
     players, logs, problems = [], [], []
@@ -199,10 +220,7 @@ def pull_team_stats(store, run, competition, games, fetch=providers.fetch_json, 
             outcome["failed"] += 1
             continue
         try:
-            comp = response["body"]["header"]["competitions"][0]
-            sides = {c["homeAway"]: clubs.resolve_espn(c["team"]["id"]) for c in comp["competitors"]}
-            if sides.get("home") != game["home_id"] or sides.get("away") != game["away_id"]:
-                raise ValueError("summary is a different match")
+            check_match(response["body"], game)
             rows = team_stats_rows(response["body"], game, observed_at)
         except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
             run.error(f"{game['game_id']}: team stats rejected ({exc})")
