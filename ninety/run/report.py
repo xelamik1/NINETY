@@ -23,6 +23,34 @@ def _summary(pairs):
     return metrics.summary(pairs)
 
 
+def clustered_se(values, clusters):
+    """Standard error of the mean of `values` when rows of the same cluster (game) move together.
+    AUDIT-3 F10: alternate lines, both sides and every re-forecast of one game are NOT independent, so the
+    plain per-row error bar was too small. Each game counts once in the spread (cluster-robust SE)."""
+    n = len(values)
+    if n == 0:
+        return None
+    mean = sum(values) / n
+    sums = {}
+    for v, c in zip(values, clusters):
+        sums[c] = sums.get(c, 0.0) + (v - mean)
+    g = len(sums)
+    if g < 2:
+        return None
+    return (sum(x * x for x in sums.values()) * g / (g - 1)) ** 0.5 / n
+
+
+def _scored(rows):
+    """rows: [(probability, happened, game_id)] -> summary with the error bar grouped by game."""
+    from ..models import metrics
+    out = _summary([(p, y) for p, y, _ in rows])
+    if rows:
+        se = clustered_se(metrics.log_losses([(p, y) for p, y, _ in rows]), [gid for _, _, gid in rows])
+        out["log_loss_se"] = round(se, 5) if se is not None else None
+        out["games"] = len({gid for _, _, gid in rows})
+    return out
+
+
 def market_probability(store, forecast, game, cache):
     """De-vigged market probability for the forecast's outcome at its made_at, or None."""
     key = forecast["game_id"]
@@ -73,13 +101,15 @@ def build(store, days=7, league=None, now=None):
         if f is None or (league and f["league_id"] != league):
             continue
         role = (f["inputs"] or {}).get("role", "?")
-        g = groups.setdefault((f["league_id"], role), {"pairs": [], "outcomes": {}, "classes": {}, "market": []})
+        g = groups.setdefault((f["league_id"], role), {"pairs": [], "outcomes": {}, "classes": {}, "market": [],
+                                                       "by": {}})
         g["outcomes"][r["outcome"]] = g["outcomes"].get(r["outcome"], 0) + 1
         g["classes"][r["error_class"]] = g["classes"].get(r["error_class"], 0) + 1
         if r["outcome"] not in ("win", "loss"):
             continue
         happened = r["outcome"] == "win"
-        g["pairs"].append((f["probability"], happened))
+        g["pairs"].append((f["probability"], happened, f["game_id"]))
+        g["by"].setdefault((f["model_version"], f["market_type"]), []).append((f["probability"], happened, f["game_id"]))
         if role == "published" and f["market_type"] in ("moneyline", "1x2", "total"):
             if f["game_id"] not in games:
                 rows = store.select("games", {"game_id": f["game_id"]}, order_by="observed_at", descending=True, limit=1)
@@ -88,22 +118,29 @@ def build(store, days=7, league=None, now=None):
             if game:
                 mp = market_probability(store, f, game, cache)
                 if mp is not None:
-                    g["market"].append((f["probability"], mp, happened))
+                    g["market"].append((f["probability"], mp, happened, f["game_id"]))
     out = {}
     for key, g in groups.items():
-        entry = {"model": _summary(g["pairs"]), "outcomes": g["outcomes"], "classes": g["classes"]}
+        entry = {"model": _scored(g["pairs"]), "outcomes": g["outcomes"], "classes": g["classes"],
+                 "by_version_market": {k: _scored(v) for k, v in sorted(g["by"].items())}}
         if g["market"]:
-            model_pairs = [(p, y) for p, _, y in g["market"]]
-            market_pairs = [(m, y) for _, m, y in g["market"]]
+            model_pairs = [(p, y) for p, _, y, _ in g["market"]]
+            market_pairs = [(m, y) for _, m, y, _ in g["market"]]
             diffs = [(-math.log(max(p if y else 1 - p, EPS))) - (-math.log(max(m if y else 1 - m, EPS)))
-                     for p, m, y in g["market"]]
+                     for p, m, y, _ in g["market"]]
             mean = sum(diffs) / len(diffs)
-            se = (sum((d - mean) ** 2 for d in diffs) / max(1, len(diffs) - 1)) ** 0.5 / len(diffs) ** 0.5
-            entry["vs_market"] = {"n": len(diffs), "model": _summary(model_pairs), "market": _summary(market_pairs),
-                                  "model_minus_market_log_loss": round(mean, 4), "se": round(se, 4)}
+            se = clustered_se(diffs, [gid for *_, gid in g["market"]])
+            entry["vs_market"] = {"n": len(diffs), "games": len({gid for *_, gid in g["market"]}),
+                                  "model": _summary(model_pairs), "market": _summary(market_pairs),
+                                  "model_minus_market_log_loss": round(mean, 4),
+                                  "se": round(se, 4) if se is not None else None}
         out[key] = entry
     return {"days": days, "since": since.isoformat(), "groups": out, "ai_spend_month": round(month_spend(store, now), 4),
             "reviews": len(reviews)}
+
+
+def _pm(se):
+    return "±?" if se is None else f"±{se:.3f}"
 
 
 def describe(report):
@@ -114,21 +151,27 @@ def describe(report):
     for (league, role), e in sorted(report["groups"].items()):
         m = e["model"]
         if m.get("n"):
-            lines.append(f"  {league} {role:<9} n={m['n']:<4} log loss {m['log_loss']:.3f} (±{m['log_loss_se']:.3f})  "
-                         f"Brier {m['brier']:.3f}  accuracy {m['accuracy']:.0%}")
+            lines.append(f"  {league} {role:<9} n={m['n']:<4} ({m['games']} games) log loss {m['log_loss']:.3f} "
+                         f"({_pm(m['log_loss_se'])})  Brier {m['brier']:.3f}  accuracy {m['accuracy']:.0%}")
+            for (version, market), sub in e.get("by_version_market", {}).items():
+                lines.append(f"      {market:<16} {version}: n={sub['n']} ({sub['games']} games) "
+                             f"log loss {sub['log_loss']:.3f} ({_pm(sub['log_loss_se'])})")
         else:
             lines.append(f"  {league} {role:<9} nothing scored yet")
         lines.append(f"      outcomes {e['outcomes']}  error classes {e['classes']}")
         vm = e.get("vs_market")
         if vm:
-            verdict = ("better than the market" if vm["model_minus_market_log_loss"] + 2 * vm["se"] < 0 else
-                       "worse than the market" if vm["model_minus_market_log_loss"] - 2 * vm["se"] > 0 else
+            diff, se = vm["model_minus_market_log_loss"], vm["se"]
+            verdict = ("too few games to judge" if se is None else
+                       "better than the market" if diff + 2 * se < 0 else
+                       "worse than the market" if diff - 2 * se > 0 else
                        "not distinguishable from the market yet")
-            lines.append(f"      vs market (same {vm['n']} forecasts): model {vm['model']['log_loss']:.3f} vs market "
-                         f"{vm['market']['log_loss']:.3f} → difference {vm['model_minus_market_log_loss']:+.3f} "
-                         f"(±{vm['se']:.3f}): {verdict}")
+            lines.append(f"      vs market (same {vm['n']} forecasts, {vm['games']} games): model "
+                         f"{vm['model']['log_loss']:.3f} vs market {vm['market']['log_loss']:.3f} → difference "
+                         f"{diff:+.3f} ({_pm(se)}): {verdict}")
         if role == "published" and m.get("calibration"):
             bands = ", ".join(f"{c['band']}: {c['mean_p']:.2f}→{c['observed']:.2f} (n={c['n']})" for c in m["calibration"])
             lines.append(f"      calibration (predicted→happened): {bands}")
-    lines.append("Lower log loss / Brier = better. Small n = mostly noise; judge over many weeks.")
+    lines.append("Lower log loss / Brier = better. ± is grouped by game (lines of one game move together). "
+                 "Small n = mostly noise; judge over many weeks.")
     return "\n".join(lines)

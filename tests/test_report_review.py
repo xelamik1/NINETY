@@ -89,6 +89,25 @@ class ReviewReportTest(unittest.TestCase):
         self.assertIn("vs market", text)
         self.assertIn("calibration", text)
 
+    def test_error_bar_grouped_by_game(self):
+        # AUDIT-3 F10: copying every game's rows 5 times (alternate lines) must not shrink the error bar
+        values = [0.2, 0.9, 0.4, 0.7, 0.3, 1.1]
+        games = ["a", "b", "c", "d", "e", "f"]
+        once = report.clustered_se(values, games)
+        five = report.clustered_se(values * 5, games * 5)
+        self.assertAlmostEqual(once, five, places=9)
+        plain = (sum((v - sum(values) / 6) ** 2 for v in values * 5) / 29) ** 0.5 / 30 ** 0.5
+        self.assertLess(plain, five * 0.6)                                   # the old per-row bar was too small
+        self.assertIsNone(report.clustered_se([0.5, 0.6], ["a", "a"]))      # one game: no error bar at all
+
+    def test_report_splits_versions_and_markets(self):
+        self.settle(FakeReviewer())
+        rep = report.build(self.store, days=7)
+        by = rep["groups"][("NBA", "published")]["by_version_market"]
+        self.assertTrue(by and all(sub["games"] == 1 for sub in by.values()))
+        self.assertIn("moneyline", {market for _, market in by})
+        self.assertIn("1 games", report.describe(rep))
+
     def test_report_window_and_empty(self):
         self.settle(FakeReviewer())
         # the window counts forecasts by when they were GRADED (real clock), not the game date
