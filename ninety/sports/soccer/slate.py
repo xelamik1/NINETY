@@ -200,6 +200,8 @@ def pull(store, run, competition, day, fetch=providers.fetch_json, now=None, sta
             run.count("games_unchanged", same)
             if outcome is not None:
                 outcome["scoreboard_ok"] = True
+                # F24: events we could not read or match are missing from `games`, so the day is only partial
+                outcome["skipped"] = len(unmatched) + sum(1 for p in problems if p.endswith(": unreadable"))
             for item in unmatched:
                 run.error(f"unmatched club: {item}")
             for item in problems:

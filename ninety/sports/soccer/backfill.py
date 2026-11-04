@@ -74,6 +74,9 @@ def run_season(store, run, competition, season, root="runtime", max_requests=300
         finished = all(g["status"] == "final" or g["status"] in VOID for g in games)
         stuck = [g for g in games if g["status"] in STUCK]
         old_day = (today - date.fromisoformat(day)).days > STUCK_AFTER_DAYS
+        skipped = outcome.get("skipped", 0)
+        if skipped and not old_day:
+            finished = False                   # F24: a partially parsed day is retried, never closed as complete
         if outcome.get("scoreboard_ok") and (finished or (old_day and all(
                 g["status"] == "final" or g["status"] in VOID or g["status"] in STUCK for g in games))):
             entry = {"games": len(games)}
@@ -81,6 +84,10 @@ def run_season(store, run, competition, season, root="runtime", max_requests=300
                 entry["unresolved_games"] = [g["game_id"] for g in stuck]     # e.g. abandoned: never graded as a result
                 run.error(f"{competition} {day}: {len(stuck)} game(s) still {stuck[0]['status']} after "
                           f"{STUCK_AFTER_DAYS} days; day closed, game(s) left unresolved")
+            if skipped:
+                entry["skipped_events"] = skipped
+                run.error(f"{competition} {day}: {skipped} event(s) unreadable or unmatched after "
+                          f"{STUCK_AFTER_DAYS} days; day closed without them")
             progress["done"][day] = entry
             save_progress(path, progress)
             run.count("days_done", 1)
