@@ -87,7 +87,8 @@ class PullTest(unittest.TestCase):
         self.assertEqual(morant["player_id"], "espn:nba:player:2")      # team match beats the duplicate name
         unmatched = [r for r in rows if r["raw"].get("name_on_report") and not r["player_id"]]
         self.assertTrue(unmatched)                                       # kept, never guessed
-        self.assertTrue(any("not matched" in e for e in self.run.errors))
+        self.assertTrue(any("not matched" in e for e in self.run.notes))
+        self.assertFalse(any("not matched" in e for e in self.run.errors))   # a note: the job isn't 'partial'
 
     def test_markers_and_not_submitted(self):
         rows = self.pull()
