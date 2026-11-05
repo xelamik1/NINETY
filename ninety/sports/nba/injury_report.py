@@ -221,7 +221,9 @@ def pull(store, run, now=None, fetch=fetch_public_bytes):
             store.insert("availability", rows[i:i + 400])
         run.count("official_rows", sum(1 for r in rows if r["player_id"] or r["raw"].get("name_on_report")))
         for p in problems[:20]:
-            run.error(p)
+            # a name or team we can't match is a data note, not a failed pull: retrying won't fix it, so it
+            # must not make the autopilot job 'partial' and re-run it (row is kept unmatched, never guessed)
+            run.note(p)
         return rows
     run.count("official_report_none", 1)
     return []
